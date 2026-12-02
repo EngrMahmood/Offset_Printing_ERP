@@ -7,7 +7,7 @@
 {% block content %}
 <div class="erp-page-stack">
     <section class="erp-section-shell" style="max-width:760px;">
-        <div class="erp-alert" style="background:#ffe5e0;border:2px solid #c0392b;color:#7a1c12;padding:14px 16px;border-radius:10px;margin-bottom:14px;">
+        <div style="display:block;background:#ffe5e0;border:2px solid #c0392b;color:#7a1c12;padding:14px 16px;border-radius:10px;margin-bottom:14px;">
             <strong>{{ job.jc_number }} was already printed {{ summary.count }} time{{ summary.count|pluralize }}.</strong><br>
             Original: <b>{{ summary.first_by }}</b>, {{ summary.first_at|date:"d M Y H:i" }}.<br>
             If production already has that card, printing again puts <b>two cards for one job</b> on the floor. Check with Production first.

@@ -86,3 +86,20 @@ class JobCardDuplicatePrintTests(TestCase):
         self.client.get(self.url)
         page = self.client.get(reverse('planning:job_detail', args=[self.job.id]))
         self.assertContains(page, 'printed 1 time')
+
+
+class EveryPrintButtonUsesTheControlledPageTests(TestCase):
+    """The print buttons (planning list, approval queue, job page, merge group page) must all point at the one view that
+    records the print. A hard-coded /print/ link or another route would bypass the duplicate check."""
+
+    def test_templates_link_only_through_the_controlled_url_name(self):
+        import re
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parent / 'templates' / 'planning'
+        pages = ['planning_home.html', 'approval_queue.html', 'planning_job_detail.html', 'planning_merge_detail.html']
+        for name in pages:
+            html = (root / name).read_text(encoding='utf-8')
+            self.assertIn("planning:job_card_print", html, name)
+            self.assertNotRegex(html, r'href="[^"{]*/print/', name)          # no hard-coded print URL
+            self.assertNotIn('job_card_print_pdf', html, name)               # the unguarded PDF route is not offered

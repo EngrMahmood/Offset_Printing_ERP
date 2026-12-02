@@ -65,7 +65,7 @@
     {% endwith %}
 
     {% if card_print_summary.count %}
-    <div class="erp-alert" style="background:#fff7e6;border:1px solid #f0c36d;padding:10px 14px;border-radius:8px;margin-bottom:12px;">
+    <div style="display:block;background:#fff7e6;border:1px solid #f0c36d;padding:10px 14px;border-radius:8px;margin-bottom:12px;">
         <strong>Job card printed {{ card_print_summary.count }} time{{ card_print_summary.count|pluralize }}.</strong>
         {% if card_print_summary.count > 1 %}Copies after the first carry a DUPLICATE watermark.{% endif %}
         <ul style="margin:6px 0 0 18px;padding:0;">
