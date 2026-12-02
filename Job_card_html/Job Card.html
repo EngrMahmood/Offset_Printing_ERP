@@ -260,6 +260,19 @@ table {
   color: rgba(192, 57, 43, 0.16);
   text-transform: uppercase;
 }
+.duplicate-watermark {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 6; pointer-events: none; overflow: hidden;
+  transform: rotate(-35deg); transform-origin: center; display: flex; flex-direction: column; justify-content: space-around;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.duplicate-watermark span {
+  display: block; text-align: center; white-space: nowrap; font-family: Arial, sans-serif; font-weight: bold;
+  font-size: 64pt; letter-spacing: 4px; color: rgba(192, 57, 43, 0.18); text-transform: uppercase;
+}
+.duplicate-flag {
+  border: 2px solid #c0392b; background: #ffe5e0; color: #7a1c12; font: bold 12px Arial, sans-serif;
+  padding: 5px 8px; margin: 0 0 4px; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
 @media print {
   .merge-watermark { position: fixed; }
   /* The one-line flag adds a few mm above a card that already fills the page at
@@ -282,12 +295,20 @@ table {
 </script>
 </head>
 <body class="{% if merge %}is-merged{% endif %}">
+{% if duplicate %}
+<div class="duplicate-watermark" aria-hidden="true">{% for i in "123" %}<span>Duplicate copy {{ duplicate.copy_no }}</span>{% endfor %}</div>
+{% endif %}
 {% if merge %}
 <div class="merge-watermark" aria-hidden="true">
   {% for i in "123456" %}<span>PRINTS WITH MERGE {{ merge.code }} — DO NOT PRINT SEPARATELY</span>{% endfor %}
 </div>
 {% endif %}
 <div id="jobcard-print-root">
+{% if duplicate %}
+<div class="duplicate-flag">DUPLICATE COPY {{ duplicate.copy_no }} &mdash; the original was printed by {{ duplicate.first_by }} on {{ duplicate.first_at|date:"d M Y H:i" }}.
+  This copy: {{ duplicate.this_by }}, {{ duplicate.this_at|date:"d M Y H:i" }}. Reason: {{ duplicate.reason }}.
+  Do not run production from two cards: return this copy or the original to Planning.</div>
+{% endif %}
 {% if merge %}
 <div class="merge-flag">
   <strong>Merged in {{ merge.code }}</strong> — see the Combined Layout Sheet for the run.

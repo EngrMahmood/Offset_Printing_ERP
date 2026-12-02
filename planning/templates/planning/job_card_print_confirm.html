@@ -1,0 +1,37 @@
+{% extends 'theme/base.html' %}
+
+{% block title %}Print another copy — {{ job.jc_number }}{% endblock %}
+{% block header_title %}This job card was already printed{% endblock %}
+{% block header_subtitle %}{{ job.jc_number }}{% endblock %}
+
+{% block content %}
+<div class="erp-page-stack">
+    <section class="erp-section-shell" style="max-width:760px;">
+        <div class="erp-alert" style="background:#ffe5e0;border:2px solid #c0392b;color:#7a1c12;padding:14px 16px;border-radius:10px;margin-bottom:14px;">
+            <strong>{{ job.jc_number }} was already printed {{ summary.count }} time{{ summary.count|pluralize }}.</strong><br>
+            Original: <b>{{ summary.first_by }}</b>, {{ summary.first_at|date:"d M Y H:i" }}.<br>
+            If production already has that card, printing again puts <b>two cards for one job</b> on the floor. Check with Production first.
+        </div>
+
+        <ul style="margin:0 0 14px 18px;">
+            {% for p in summary.prints %}
+            <li>Copy {{ p.copy_no }} &mdash; {{ p.printed_by.get_full_name|default:p.printed_by.username|default:"unknown" }}, {{ p.printed_at|date:"d M Y H:i" }}{% if p.reason %} &mdash; {{ p.reason }}{% endif %}</li>
+            {% endfor %}
+        </ul>
+
+        {% if error %}<p style="color:#b91c1c;font-weight:600;">{{ error }}</p>{% endif %}
+
+        <form method="post" action="{{ action }}">
+            {% csrf_token %}
+            <p style="margin:0 0 6px;font-weight:600;">Why do you need another copy?</p>
+            {% for r in reasons %}
+            <label style="display:block;margin:4px 0;"><input type="radio" name="reason" value="{{ r }}" required> {{ r }}</label>
+            {% endfor %}
+            <input type="text" name="reason_other" maxlength="180" placeholder="Reason (needed if you chose Other)" style="width:100%;margin:8px 0 14px;min-height:38px;padding:0 8px;border:1px solid #cbd5e1;border-radius:6px;">
+            <button type="submit" class="erp-btn erp-btn-danger">Print DUPLICATE copy</button>
+            <a href="{% url 'planning:job_detail' job.id %}" class="erp-btn erp-btn-secondary">Cancel</a>
+        </form>
+        <p class="erp-muted" style="margin-top:12px;font-size:12px;">The copy is stamped DUPLICATE COPY {{ summary.count|add:1 }} with the original's printer and time, and this reason is recorded on the job.</p>
+    </section>
+</div>
+{% endblock %}

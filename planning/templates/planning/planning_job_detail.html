@@ -64,6 +64,18 @@
     {% endif %}
     {% endwith %}
 
+    {% if card_print_summary.count %}
+    <div class="erp-alert" style="background:#fff7e6;border:1px solid #f0c36d;padding:10px 14px;border-radius:8px;margin-bottom:12px;">
+        <strong>Job card printed {{ card_print_summary.count }} time{{ card_print_summary.count|pluralize }}.</strong>
+        {% if card_print_summary.count > 1 %}Copies after the first carry a DUPLICATE watermark.{% endif %}
+        <ul style="margin:6px 0 0 18px;padding:0;">
+            {% for p in card_print_summary.prints %}
+            <li>Copy {{ p.copy_no }}{% if p.copy_no == 1 %} (original){% endif %} &mdash; {{ p.printed_by.get_full_name|default:p.printed_by.username|default:"unknown" }}, {{ p.printed_at|date:"d M Y H:i" }}, {{ p.get_kind_display }}{% if p.reason %} &mdash; {{ p.reason }}{% endif %}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
     {% if job.reprint_of %}
     <div class="erp-alert" style="background:#e8f1fb;border:1px solid #9ec5ee;padding:10px 14px;border-radius:8px;margin-bottom:12px;">
         <strong>REPRINT of <a href="{% url 'planning:job_detail' job.reprint_of_id %}">{{ job.reprint_of.jc_number }}</a>.</strong>

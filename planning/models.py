@@ -1063,6 +1063,28 @@ class PlanningPrintRun(models.Model):
         ordering = ['run_index']
 
 
+class JobCardPrint(models.Model):
+    """One printed (or downloaded) copy of a job card. Copy 1 is the original; every later copy is stamped DUPLICATE."""
+
+    KIND_CHOICES = [('html', 'A4 print'), ('pdf', 'PDF download')]
+
+    planning_job = models.ForeignKey(PlanningJob, on_delete=models.CASCADE, related_name='card_prints')
+    copy_no = models.PositiveSmallIntegerField(default=1)
+    kind = models.CharField(max_length=8, choices=KIND_CHOICES, default='html')
+    printed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='job_card_prints',
+    )
+    printed_at = models.DateTimeField(auto_now_add=True)
+    reason = models.CharField(max_length=200, blank=True, help_text='Why another copy was printed (required from copy 2).')
+
+    class Meta:
+        ordering = ['printed_at', 'id']
+        indexes = [models.Index(fields=['planning_job', 'printed_at'])]
+
+    def __str__(self):
+        return f'{self.planning_job.jc_number} copy {self.copy_no}'
+
+
 class PlanningDispatchRun(models.Model):
     planning_job = models.ForeignKey(PlanningJob, on_delete=models.CASCADE, related_name='dispatch_runs')
     dispatch_index = models.PositiveSmallIntegerField()

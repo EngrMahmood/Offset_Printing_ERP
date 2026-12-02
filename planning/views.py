@@ -191,6 +191,7 @@ from workflow.services import (
     _user_is_admin,
 )
 from .po_extractor import extract_po_from_pdf
+from .print_tracking import print_summary
 
 
 def _clear_ignored_sku_from_po_docs(po_number, sku):
@@ -1970,6 +1971,7 @@ def planning_job_detail(request, job_id):
             'total_sorting_waste_qty': total_sorting_waste_qty,
             'wastage_metrics': wastage_metrics,
             'sku_duplicate_alert': sku_duplicate_alert,
+            'card_print_summary': print_summary(job),
             'reprint_blockers': reprint_blockers(job),
             'reprint_remaining': reprint_remaining_qty(job),
             'can_raise_reprint': _user_can_cancel_planning_job(request.user) or _user_is_admin(request.user),
@@ -2383,6 +2385,12 @@ def planning_job_card_print(request, job_id):
         messages.error(request, f'Job card cannot be printed until QC fields are completed: {", ".join(missing_qc_fields)}.')
         return redirect('planning:job_detail', job_id=job.id)
 
+    from planning.print_tracking import duplicate_context, gate_print
+
+    gate_response, print_entry = gate_print(request, job, 'html')
+    if gate_response is not None:
+        return gate_response
+
     recipe = SkuRecipe.objects.filter(sku=job.sku).first()
 
     def _display_user_identity(user):
@@ -2475,7 +2483,8 @@ def planning_job_card_print(request, job_id):
             return '-'.join(parts[:-1] + ['UPP', parts[-1]])
         return normalized
 
-    job_scan_url = request.build_absolute_uri(reverse('planning:job_card_print', kwargs={'job_id': job.id}))
+    # The QR opens the job page, not the print page: scanning a card on the floor must never count as printing it.
+    job_scan_url = request.build_absolute_uri(reverse('planning:job_detail', kwargs={'job_id': job.id}))
     qr_base64 = _build_qr_image_base64(job_scan_url)
     job_qr_data_uri = f'data:image/png;base64,{qr_base64}' if qr_base64 else None
     action_qr_codes = _build_job_card_action_qr_codes(request, job_card)
@@ -2499,6 +2508,7 @@ def planning_job_card_print(request, job_id):
         'checked_by_display': checked_by_display,
         'approved_by_display': approved_by_display,
         'pdf_filename': pdf_filename,
+        'duplicate': duplicate_context(job, print_entry),
     }
     context.update(action_qr_codes)
 
