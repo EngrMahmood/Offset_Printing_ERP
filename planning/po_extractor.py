@@ -294,6 +294,7 @@ def _split_job_name_and_remarks(raw_name):
         filtered_remarks_parts.append(part_clean)
         
     remarks = ' / '.join(filtered_remarks_parts) if filtered_remarks_parts else ''
+    remarks = re.sub(r'\s+', ' ', remarks).strip()
     return job_name, remarks
 
 
@@ -544,6 +545,10 @@ def _parse_po_text(text, table_blobs=None, table_rows=None):
     if _needs_fallback(items):
         items = _best_of(items, _extract_items_from_text_windows(text, sku_jobname_map, sku_remarks_map))
 
+    # The text fallbacks above never see the description cell, so a PO whose table could not be read completely
+    # (typically a row split across two pages) lost the remarks of EVERY line. Fill them from the table rows.
+    items = _backfill_remarks_from_table_rows(items, table_rows)
+
     if expected_line_count and len(items) > expected_line_count:
         # Keep deterministic top rows only when parser over-detects noisy lines.
         items = items[:expected_line_count]
@@ -592,6 +597,34 @@ def _parse_po_text(text, table_blobs=None, table_rows=None):
         'extraction_warning': extraction_warning,
         'expected_line_count': expected_line_count,
     }
+
+
+def _remarks_from_table_rows(table_rows):
+    """(normalised SKU, remarks) for every numbered description row of the table, in document order, whatever the
+    page layout did to the rest of the row."""
+    found = []
+    for row in table_rows or []:
+        if len(row) < 2 or not re.fullmatch(r'\d{1,3}', str(row[0]).strip()):
+            continue
+        job_name, remarks = _split_job_name_and_remarks(str(row[1]).strip())
+        remarks = re.sub(r'\s+', ' ', remarks).strip()
+        if job_name:
+            found.append((_normalize_token(job_name), remarks))
+    return found
+
+
+def _backfill_remarks_from_table_rows(items, table_rows):
+    pending = {}
+    for sku_norm, remarks in _remarks_from_table_rows(table_rows):
+        pending.setdefault(sku_norm, []).append(remarks)
+    for item in items:
+        queue = pending.get(_normalize_token(item.get('sku') or ''))
+        remarks = queue.pop(0) if queue else ''
+        # The description cell is the authority. The text fallbacks guess the remark from the line above the SKU,
+        # which on a row split across pages is the page footer or the buyer's address.
+        if remarks:
+            item['remarks'] = remarks
+    return items
 
 
 def _detect_expected_line_count(text, table_rows=None):

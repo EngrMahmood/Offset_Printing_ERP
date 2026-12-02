@@ -4962,6 +4962,7 @@ def upload_po(request):
             if configured_skus:
                 merged_payload['new_skus_configured'] = configured_skus
 
+            first_uploader = existing_doc.uploaded_by
             previous_file = existing_doc.po_file.name if existing_doc.po_file else ''
             existing_doc.po_file = _po_file_to_store(pdf_file)
             existing_doc.extracted_payload = merged_payload
@@ -4985,6 +4986,13 @@ def upload_po(request):
 
         sync_result = _sync_repeat_jobs_from_po(po_doc, actor=request.user)
         item_count = len(extracted.get('items', []))
+        if existing_doc and sync_result.get('locked'):
+            by = (first_uploader.get_full_name() or first_uploader.username) if first_uploader else 'another user'
+            messages.warning(
+                request,
+                f"{doc_label} {po_number} was already uploaded by {by}. {sync_result['locked']} line(s) already have "
+                f"a job past draft (submitted, released or in production) and were left exactly as they are.",
+            )
         if existing_doc and ignored_lines:
             preview = ', '.join(
                 f"{row['sku']} ({row['qty'] if row['qty'] is not None else '-'})"

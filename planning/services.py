@@ -2678,12 +2678,15 @@ def _sync_repeat_jobs_from_po(po_doc, actor=None, bypass_recipe_check=False):
         existing_job = existing_jobs_by_sku.get(sku_key)
         recipe = recipe_map.get(sku_key)
         is_approved = bool(recipe and recipe.master_data_status == 'approved')
+        # A job that has left draft (submitted, approved, RELEASED to production, finished) belongs to the people
+        # working on it. Uploading the same WO/PO again (for example by a second user) must never rewrite it or pull it
+        # back to draft: that is how a released job card could be planned, released and printed a second time.
+        if existing_job and _normalize_status(existing_job.status) != 'draft':
+            locked_count += 1
+            continue
         if not bypass_recipe_check and not is_approved:
             if not existing_job:
                 missing_recipe_count += 1
-            elif _normalize_status(existing_job.status) != 'draft':
-                locked_count += 1
-                continue
 
         delivery_date = _parse_iso_date(item.get('delivery_date'))
         intake_plan_date = (
