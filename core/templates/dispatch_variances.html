@@ -9,14 +9,19 @@
 <div class="erp-page-stack">
 <section class="erp-section-shell">
     <div class="erp-panel">
-        <div class="erp-panel__header">
-            <h3 class="erp-panel__title">{% if show_historic %}Historic backlog{% else %}Open variances{% endif %} &mdash; {{ rows|length }} job{{ rows|length|pluralize }}, {{ total_gap|intcomma }} pcs</h3>
+        <div style="display:flex;gap:8px;margin:0 0 14px;border-bottom:2px solid #e2e8f0;">
+            <a href="{% url 'dispatch_variances' %}" style="padding:10px 18px;font-weight:700;text-decoration:none;border-radius:8px 8px 0 0;{% if not show_historic %}background:#1d4ed8;color:#fff;{% else %}background:#f1f5f9;color:#334155;{% endif %}">
+                Current &mdash; {{ current_count }} job{{ current_count|pluralize }} ({{ current_gap|intcomma }} pcs)
+            </a>
+            <a href="{% url 'dispatch_variances' %}?historic=1" style="padding:10px 18px;font-weight:700;text-decoration:none;border-radius:8px 8px 0 0;{% if show_historic %}background:#1d4ed8;color:#fff;{% else %}background:#f1f5f9;color:#334155;{% endif %}">
+                Historic backlog &mdash; {{ historic_count }} job{{ historic_count|pluralize }} ({{ historic_gap|intcomma }} pcs)
+            </a>
+        </div>
+        <div class="erp-panel__header" style="display:block;">
+            <h3 class="erp-panel__title">{% if show_historic %}Historic backlog (last dispatched before {{ live_from|date:'d M Y' }}){% else %}Current variances (dispatched from {{ live_from|date:'d M Y' }}){% endif %}</h3>
             <p class="erp-section-desc">
                 <b>Fix</b> logs the missing printing and packing (printing first, packing is capped at printed pieces); the row clears once printed, packed and dispatched agree.
                 <b>Accept</b> (production manager) closes it without entries, with a reason.
-            </p>
-            <p>
-                {% if show_historic %}<a href="{% url 'dispatch_variances' %}">&larr; Current variances</a>{% else %}<a href="{% url 'dispatch_variances' %}?historic=1">Historic backlog (dispatched before 10 Dec 2026)</a>{% endif %}
             </p>
         </div>
         {% if show_historic and can_accept and rows %}

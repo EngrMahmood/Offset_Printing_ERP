@@ -41,11 +41,19 @@ def dispatch_variances(request):
     if not _can_view(request.user):
         return _deny(request)
     show_historic = request.GET.get('historic') == '1'
-    rows = variance.variances(historic=show_historic)
+    all_rows = variance.variances()
+    current_rows = [r for r in all_rows if not r['historic']]
+    historic_rows = [r for r in all_rows if r['historic']]
+    rows = historic_rows if show_historic else current_rows
     return render(request, 'dispatch_variances.html', {
         'rows': rows,
         'show_historic': show_historic,
         'total_gap': sum(r['gap'] for r in rows),
+        'current_count': len(current_rows),
+        'current_gap': sum(r['gap'] for r in current_rows),
+        'historic_count': len(historic_rows),
+        'historic_gap': sum(r['gap'] for r in historic_rows),
+        'live_from': variance.LIVE_FROM,
         'can_fix': _can_fix(request.user),
         'can_accept': _can_accept(request.user),
     })

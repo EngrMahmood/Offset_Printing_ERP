@@ -44,7 +44,7 @@ class VarianceTests(VarianceBase, TestCase):
         self.assertEqual(variance.variances(), [])
 
     def test_historic_split(self):
-        self._dispatch(1000, when=date(2026, 12, 4))
+        self._dispatch(1000, when=date(2026, 11, 20))
         self.assertEqual(len(variance.variances(historic=True)), 1)
         self.assertEqual(variance.variances(historic=False), [])
 
@@ -105,6 +105,19 @@ class VarianceViewTests(VarianceBase, TestCase):
         self.c.post(reverse('dispatch_variance_accept', args=[self.job.pk]), {'reason': 'from stock'})
         self.assertEqual(variance.variances(), [])
         JobCardVariance.objects.all().delete()
-        Dispatch.objects.update(dispatch_date=date(2026, 12, 4))
+        Dispatch.objects.update(dispatch_date=date(2026, 11, 20))
         self.c.post(reverse('dispatch_variance_accept_historic'), {})
         self.assertEqual(variance.variances(), [])
+
+
+class VarianceTabsTests(VarianceBase, TestCase):
+    def test_tabs_show_both_counts(self):
+        self._dispatch(1000, when=date(2026, 12, 15))
+        c = Client()
+        c.force_login(self.user)
+        page = c.get(reverse('dispatch_variances')).content.decode()
+        self.assertIn('Current', page)
+        self.assertIn('Historic backlog', page)
+        self.assertIn('Current &mdash; 1 job', page.replace('—', '&mdash;'))
+        hist = c.get(reverse('dispatch_variances') + '?historic=1').content.decode()
+        self.assertIn('Historic backlog &mdash; 0 jobs', hist.replace('—', '&mdash;'))
