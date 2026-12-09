@@ -9,6 +9,7 @@ manager accepts the gap with a reason (``accept``).
 import math
 from datetime import date
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max, Sum
 
@@ -44,6 +45,7 @@ def describe(job, dispatched_qty, last_dispatch, accepted_gap=None):
         'packed': packed,
         'stock': stock,
         'gap': gap,
+        'logged_waste': int(job.total_sorting_waste_pcs or 0),
         'missing_print_pcs': missing_print,
         'missing_print_sheets': math.ceil(missing_print / ups) if (missing_print and ups) else 0,
         'last_dispatch': last_dispatch,
@@ -110,19 +112,51 @@ def accept(job, user, reason, gap):
     )
 
 
+def _reclassify_waste(job, qty, note):
+    """Turn ``qty`` pcs of wrongly logged sorting waste back into good stock.
+
+    Reduces sorting_waste_qty on the job's packing rows, newest first, and stamps
+    each touched row's remarks. A row left with nothing (no packed, no waste) is
+    deactivated. Uses update() so the packing limit is not re-checked mid-change.
+    """
+    left = int(qty)
+    rows = Production.objects.filter(job_card=job, entry_type='packing', is_active=True, sorting_waste_qty__gt=0).order_by('-date', '-id')
+    for p in rows:
+        if left <= 0:
+            break
+        take = min(left, int(p.sorting_waste_qty))
+        new_waste = int(p.sorting_waste_qty) - take
+        stamp = f'{note} (sorting waste {p.sorting_waste_qty:,} -> {new_waste:,}, {take:,} pcs reclassified as packed)'
+        fields = {'sorting_waste_qty': new_waste, 'remark_notes': ((p.remark_notes + ' | ') if p.remark_notes else '') + stamp}
+        if new_waste == 0 and not (p.packing_qty or 0):
+            fields['is_active'] = False
+        Production.objects.filter(pk=p.pk).update(**fields)
+        left -= take
+
+
 @transaction.atomic
 def record_correction(job, user, *, entry_date, reason, print_sheets=0, print_shift='A', pack_qty=0,
-                      pack_shift='A', sorter=None, operator=None, machine=None):
+                      pack_shift='A', sorter=None, operator=None, machine=None, waste_to_pack=0):
     """Log the printing and packing that were done but never entered.
 
     Printing goes first because packing is capped at printed pcs. Both rows are
     flagged ``is_variance_correction`` so the release-status and sheet-tolerance
     checks do not reject the very quantities being corrected.
+
+    ``waste_to_pack``: pcs that were logged as sorting waste but really were packed
+    and shipped. They are taken off the waste and added to the packing entry.
     """
     from production.printing_pass_helpers import get_job_card_pass_count
 
     note = f'Variance correction: {reason}'
     created = []
+    waste_to_pack = int(waste_to_pack or 0)
+    if waste_to_pack:
+        logged = int(job.total_sorting_waste_pcs or 0)
+        if waste_to_pack > logged:
+            raise ValidationError(f'Only {logged:,} pcs of sorting waste are logged on this job; cannot reclassify {waste_to_pack:,}.')
+        _reclassify_waste(job, waste_to_pack, note)
+        pack_qty = int(pack_qty or 0) + waste_to_pack
     if print_sheets and job.is_print_job:
         p = Production(
             job_card=job, entry_type='printing', date=entry_date, shift=print_shift,

@@ -25,7 +25,11 @@
             <label>Operator <select name="operator"><option value="">-</option>{% for o in operators %}<option value="{{ o.id }}">{{ o }}</option>{% endfor %}</select></label>
             {% endif %}
             <h4>{% if job.is_print_job %}2. {% endif %}Packing</h4>
-            <label>Missing packed pcs <input type="number" min="0" name="pack_qty" value="{{ post.pack_qty|default:row.gap }}"></label>
+            <label>Missing packed pcs <input type="number" min="0" name="pack_qty" value="{% if post %}{{ post.pack_qty }}{% else %}{{ default_pack }}{% endif %}"></label>
+            {% if row.logged_waste %}
+            <label>Sorting waste that was actually packed <input type="number" min="0" max="{{ row.logged_waste }}" name="waste_to_pack" value="{% if post %}{{ post.waste_to_pack }}{% else %}{{ default_waste }}{% endif %}"></label>
+            <span class="erp-muted">({{ row.logged_waste|intcomma }} pcs are logged as sorting waste on this job. Pcs entered here are taken off the waste and counted as packed; the printed total stays the same.)</span>
+            {% endif %}
             <label>Shift <select name="pack_shift"><option value="A">Shift A</option><option value="B">Shift B</option></select></label>
             <label>Sorter <select name="sorter"><option value="">Select sorter</option>{% for s in sorters %}<option value="{{ s.id }}">{{ s }}</option>{% endfor %}</select></label>
             <h4>Reason</h4>

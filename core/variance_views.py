@@ -80,19 +80,20 @@ def dispatch_variance_fix(request, job_card_id):
         reason = (request.POST.get('reason') or '').strip()
         print_sheets = _parse_int(request.POST.get('print_sheets'))
         pack_qty = _parse_int(request.POST.get('pack_qty'))
+        waste_to_pack = _parse_int(request.POST.get('waste_to_pack'))
         try:
             if not reason:
                 raise ValidationError('A reason is required.')
-            if not print_sheets and not pack_qty:
-                raise ValidationError('Enter the printing sheets and/or the packing quantity to log.')
+            if not print_sheets and not pack_qty and not waste_to_pack:
+                raise ValidationError('Enter the printing sheets, the packing quantity and/or the sorting waste to reclassify.')
             entry_date = datetime.strptime(request.POST.get('entry_date') or '', '%Y-%m-%d').date()
             sorter = Sorter.objects.filter(pk=request.POST.get('sorter') or None).first()
-            if pack_qty and not sorter:
+            if (pack_qty or waste_to_pack) and not sorter:
                 raise ValidationError('Choose the sorter for the packing entry.')
             variance.record_correction(
                 job, request.user, entry_date=entry_date, reason=reason,
                 print_sheets=print_sheets, print_shift=request.POST.get('print_shift') or 'A',
-                pack_qty=pack_qty, pack_shift=request.POST.get('pack_shift') or 'A', sorter=sorter,
+                pack_qty=pack_qty, waste_to_pack=waste_to_pack, pack_shift=request.POST.get('pack_shift') or 'A', sorter=sorter,
                 operator=Operator.objects.filter(pk=request.POST.get('operator') or None).first(),
                 machine=Machine.objects.filter(pk=request.POST.get('machine') or None).first(),
             )
@@ -107,7 +108,13 @@ def dispatch_variance_fix(request, job_card_id):
                 messages.success(request, f'{job.job_card_no}: saved. Printed, packed and dispatched now agree.')
             return redirect('dispatch_variances')
 
+    # Packing room once the missing printing is logged; whatever does not fit is
+    # most likely sorting waste that was really packed, so suggest reclassifying it.
+    room = max(0, int(job.packing_limit_pcs) - int(job.total_packing_used_pcs)) + int(row['missing_print_pcs'])
+    default_waste = min(row['logged_waste'], max(0, row['gap'] - room))
     return render(request, 'dispatch_variance_fix.html', {
+        'default_waste': default_waste,
+        'default_pack': row['gap'] - default_waste,
         'row': row,
         'job': job,
         'today': row['last_dispatch'] or date.today(),
