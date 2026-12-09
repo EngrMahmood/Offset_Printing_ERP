@@ -533,6 +533,9 @@
            class="erp-subnav-link {% if url == 'production_wip' %}is-active{% endif %}">
             Production WIP
         </a>
+        <a href="{% url 'dispatch_variances' %}" class="erp-subnav-link">
+            Dispatch Variances
+        </a>
         <a href="{% url 'production_records' %}"
            class="erp-subnav-link {% if url == 'production_records' or url == 'packing_records' or url == 'coating_records' or url == 'coating_entry' %}is-active{% endif %}">
             Production Records

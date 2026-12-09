@@ -20,7 +20,9 @@ def _profile_allows(user, *methods):
 
 
 def _can_view(user):
-    return _profile_allows(user, 'can_view_dispatch_records', 'can_view_production_records', 'can_edit_production', 'can_approve_pm')
+    # Read-only list of gaps; open to every signed-in user so printing, packing and
+    # dispatch staff can all see what needs correcting. Fix / Accept stay restricted.
+    return user.is_authenticated
 
 
 def _can_fix(user):
