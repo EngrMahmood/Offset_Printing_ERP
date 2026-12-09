@@ -1299,10 +1299,19 @@ def production_wip(request):
             Q(planning_job__job_name__icontains=query)
         )
 
+    from django.db.models import Sum as _Sum
+    dispatched_by_job = {
+        r['job_card']: int(r['q'] or 0)
+        for r in Dispatch.objects.filter(is_active=True, job_card__in=job_cards_qs.values('id'))
+        .values('job_card').annotate(q=_Sum('dispatch_qty'))
+    }
+
     filtered_job_cards = []
     for job in job_cards_qs:
         calc_status = get_system_calculated_status_name(job)
         job.calculated_status = calc_status
+        job.dispatched_total = dispatched_by_job.get(job.id, 0)
+        job.dispatch_percent = round(job.dispatched_total * 100 / job.order_qty, 1) if job.order_qty else 0
 
         if calculated_status_filter and calc_status != calculated_status_filter:
             continue
@@ -1331,6 +1340,7 @@ def production_wip(request):
                 'job_name': getattr(job.planning_job, 'job_name', '-') or '-',
                 'machine_name': job.machine_name_display or '-',
                 'order_qty': job.order_qty,
+                'dispatch_percent': f'{job.dispatch_percent}%',
                 'production_status': job.workflow_status_label,
                 'wip_status': job.wip_status_name,
                 'wip_mode': 'Manual' if getattr(job.production_wip_status, 'is_manual', False) else 'Auto',
@@ -1340,7 +1350,7 @@ def production_wip(request):
             'report': {'title': 'Production WIP Status Report'},
             'generated_at': timezone.localtime().strftime('%Y-%m-%d %H:%M:%S'),
             'data': export_rows,
-            'headers': ['row_number', 'job_card_no', 'po_number', 'sku', 'job_name', 'machine_name', 'order_qty', 'production_status', 'wip_status', 'wip_mode', 'calculated_status'],
+            'headers': ['row_number', 'job_card_no', 'po_number', 'sku', 'job_name', 'machine_name', 'order_qty', 'dispatch_percent', 'production_status', 'wip_status', 'wip_mode', 'calculated_status'],
             'header_labels': {
                 'row_number': '#',
                 'job_card_no': 'Job Card No',
@@ -1349,6 +1359,7 @@ def production_wip(request):
                 'job_name': 'Job Name',
                 'machine_name': 'Machine',
                 'order_qty': 'Order Qty',
+                'dispatch_percent': 'Dispatch %',
                 'production_status': 'Production Status',
                 'wip_status': 'Supervisor WIP Status',
                 'wip_mode': 'Mode',

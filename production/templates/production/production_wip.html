@@ -138,6 +138,7 @@
                                 <th class="col-job-name">Job Name</th>
                                 <th>Machine</th>
                                 <th>Order Qty</th>
+                                <th>Dispatch %</th>
                                 <th>Workflow</th>
                                 <th>Supervisor Status</th>
                                 <th>Calculated Status</th>
@@ -153,6 +154,7 @@
                                 <td class="col-job-name" title="{{ job.planning_job.job_name|default:'-' }}">{{ job.planning_job.job_name|default:'-' }}</td>
                                 <td>{{ job.machine_name_display|default:'-' }}</td>
                                 <td>{{ job.order_qty }}</td>
+                                <td title="{{ job.dispatched_total }} of {{ job.order_qty }} dispatched"><strong{% if job.dispatch_percent > 100 %} style="color:#b42318;"{% endif %}>{{ job.dispatch_percent }}%</strong></td>
                                 <td>{{ job.workflow_status_label }}</td>
                                 <td>
                                     {% if job.production_wip_status and job.production_wip_status.is_manual %}
@@ -198,7 +200,7 @@
                                 </td>
                             </tr>
                             {% empty %}
-                            <tr><td colspan="10" class="erp-table-meta-text">No production job cards found matching the criteria.</td></tr>
+                            <tr><td colspan="11" class="erp-table-meta-text">No production job cards found matching the criteria.</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>

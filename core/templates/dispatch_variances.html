@@ -31,11 +31,24 @@
             <button type="submit" class="erp-btn erp-btn-secondary">Accept all historic</button>
         </form>
         {% endif %}
-        <div class="erp-table-wrap">
-            <table>
+        <div style="display:flex;gap:10px;align-items:center;margin:0 0 10px;">
+            <input type="search" id="var-search" placeholder="Search job card or SKU..." style="min-width:320px;" autocomplete="off">
+            <span class="erp-muted" id="var-count"></span>
+        </div>
+        <style>
+            #var-wrap { max-height: 68vh; overflow: auto; }
+            #var-table thead th { position: sticky; top: 0; z-index: 2; background: #f1f5f9; box-shadow: 0 1px 0 #cbd5e1; }
+            #var-table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+            #var-table th.sortable:hover { background: #e2e8f0; }
+            #var-table th.sortable::after { content: ' \2195'; color: #94a3b8; font-size: 0.8em; }
+            #var-table th.sortable.asc::after { content: ' \25B2'; color: #1d4ed8; }
+            #var-table th.sortable.desc::after { content: ' \25BC'; color: #1d4ed8; }
+        </style>
+        <div class="erp-table-wrap" id="var-wrap">
+            <table id="var-table">
                 <thead>
                     <tr>
-                        <th>Job Card</th><th>SKU</th><th>Order</th><th>Printed</th><th>Packed</th><th>Stock</th><th>Dispatched</th><th>Gap (pcs)</th><th>Last dispatch</th><th class="erp-col-actions">Action</th>
+                        <th class="sortable" data-type="text">Job Card</th><th class="sortable" data-type="text">SKU</th><th class="sortable" data-type="num">Order</th><th class="sortable" data-type="num">Printed</th><th class="sortable" data-type="num">Packed</th><th class="sortable" data-type="num">Stock</th><th class="sortable" data-type="num">Dispatched</th><th class="sortable" data-type="num">Gap (pcs)</th><th class="sortable" data-type="num">Last dispatch</th><th class="erp-col-actions">Action</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -43,13 +56,13 @@
                     <tr>
                         <td><a href="{% url 'dispatch_entry' %}?job_card={{ r.job.id }}"><strong>{{ r.job.job_card_no }}</strong></a></td>
                         <td>{{ r.job.SKU|default:'-' }}</td>
-                        <td>{{ r.order_qty|intcomma }}</td>
-                        <td>{% if r.job.is_print_job %}{{ r.printed|intcomma }}{% else %}-{% endif %}</td>
-                        <td>{{ r.packed|intcomma }}</td>
-                        <td>{{ r.stock|intcomma }}</td>
-                        <td>{{ r.dispatched|intcomma }}</td>
-                        <td><strong style="color:#b42318;">{{ r.gap|intcomma }}</strong>{% if r.accepted_gap %}<br><span class="erp-muted">grew after accept ({{ r.accepted_gap|intcomma }})</span>{% endif %}</td>
-                        <td>{{ r.last_dispatch|date:'d M Y' }}</td>
+                        <td data-sort="{{ r.order_qty|default:0 }}">{{ r.order_qty|intcomma }}</td>
+                        <td data-sort="{% if r.job.is_print_job %}{{ r.printed }}{% else %}-1{% endif %}">{% if r.job.is_print_job %}{{ r.printed|intcomma }}{% else %}-{% endif %}</td>
+                        <td data-sort="{{ r.packed }}">{{ r.packed|intcomma }}</td>
+                        <td data-sort="{{ r.stock }}">{{ r.stock|intcomma }}</td>
+                        <td data-sort="{{ r.dispatched }}">{{ r.dispatched|intcomma }}</td>
+                        <td data-sort="{{ r.gap }}"><strong style="color:#b42318;">{{ r.gap|intcomma }}</strong>{% if r.accepted_gap %}<br><span class="erp-muted">grew after accept ({{ r.accepted_gap|intcomma }})</span>{% endif %}</td>
+                        <td data-sort="{{ r.last_dispatch|date:'Ymd' }}">{{ r.last_dispatch|date:'d M Y' }}</td>
                         <td>
                             {% if can_fix %}<a class="erp-btn erp-btn-primary erp-btn-sm" href="{% url 'dispatch_variance_fix' r.job.id %}">Fix</a>{% endif %}
                             {% if can_accept %}
@@ -70,4 +83,45 @@
     </div>
 </section>
 </div>
+<script>
+(function () {
+    var table = document.getElementById('var-table');
+    var tbody = table.tBodies[0];
+    var search = document.getElementById('var-search');
+    var counter = document.getElementById('var-count');
+    var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr')).filter(function (r) { return r.cells.length > 2; });
+
+    function applyFilter() {
+        var q = search.value.trim().toLowerCase(), shown = 0;
+        rows.forEach(function (r) {
+            var ok = !q || (r.cells[0].textContent + ' ' + r.cells[1].textContent).toLowerCase().indexOf(q) !== -1;
+            r.style.display = ok ? '' : 'none';
+            if (ok) shown++;
+        });
+        counter.textContent = rows.length ? 'Showing ' + shown + ' of ' + rows.length : '';
+    }
+    search.addEventListener('input', applyFilter);
+    applyFilter();
+
+    Array.prototype.forEach.call(table.tHead.rows[0].cells, function (th, idx) {
+        if (!th.classList.contains('sortable')) return;
+        th.addEventListener('click', function () {
+            var dir = th.classList.contains('asc') ? -1 : 1;
+            Array.prototype.forEach.call(table.tHead.rows[0].cells, function (c) { c.classList.remove('asc', 'desc'); });
+            th.classList.add(dir === 1 ? 'asc' : 'desc');
+            var num = th.dataset.type === 'num';
+            function key(r) {
+                var c = r.cells[idx];
+                if (num) return parseFloat(c.dataset.sort);
+                return c.textContent.trim().toLowerCase();
+            }
+            rows.sort(function (a, b) {
+                var x = key(a), y = key(b);
+                return (x < y ? -1 : x > y ? 1 : 0) * dir;
+            });
+            rows.forEach(function (r) { tbody.appendChild(r); });
+        });
+    });
+})();
+</script>
 {% endblock %}
