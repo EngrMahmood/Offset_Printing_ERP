@@ -1282,7 +1282,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (info.is_print_job && afterSave > info.produced_qty) {
 
-            warnings.push(`Dispatch total (${afterSave.toLocaleString()}) would exceed produced qty (${info.produced_qty_display}).`);
+            warnings.push(`Dispatch total (${afterSave.toLocaleString()}) is more than packed (${info.produced_qty_display}). You can still save the real quantity; it will be listed under Dispatch Variances for Printing/Packing to correct their entries.`);
 
         }
 

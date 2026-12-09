@@ -198,6 +198,12 @@ def build_printing_job_card_maps(job_cards, edit_record=None):
                 job_card.planning_job.repeat_flag
                 if job_card.planning_job and getattr(job_card.planning_job, 'repeat_flag', None) else 'New Job'
             ),
+            'application': (
+                (job_card.application or '').strip()
+                or (getattr(job_card.planning_job, 'application', '') or '').strip()
+                or '-'
+            ),
+            'ups': str(job_card.ups) if job_card.ups else '-',
             'pass_count': pass_count,
             'pass_type': f'{pass_count}-pass' if pass_count > 1 else 'Single-pass',
             'pass_override': job_card.pass_count_override,

@@ -555,7 +555,7 @@
     {% include 'theme/production_context_nav.html' %}
 
 
-    {% elif url == 'dispatch_records' or url == 'dispatch_entry' or url == 'dispatch_dc_create' %}
+    {% elif url == 'dispatch_records' or url == 'dispatch_entry' or url == 'dispatch_dc_create' or url == 'dispatch_variances' or url == 'dispatch_variance_fix' %}
     <div class="erp-subnav">
         <a href="{% url 'dispatch_records' %}"
            class="erp-subnav-link {% if url == 'dispatch_records' %}is-active{% endif %}">
@@ -568,6 +568,10 @@
         <a href="{% url 'dispatch_dc_create' %}"
            class="erp-subnav-link {% if url == 'dispatch_dc_create' %}is-active{% endif %}">
             New DC (many job cards)
+        </a>
+        <a href="{% url 'dispatch_variances' %}"
+           class="erp-subnav-link {% if url == 'dispatch_variances' or url == 'dispatch_variance_fix' %}is-active{% endif %}">
+            Dispatch Variances
         </a>
     </div>
 

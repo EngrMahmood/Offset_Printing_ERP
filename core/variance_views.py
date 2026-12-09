@@ -1,0 +1,140 @@
+"""Screens for the dispatch-vs-production variance list (see core.variance)."""
+from datetime import date, datetime
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
+
+from . import variance
+from .models import JobCard, Machine, Operator, Production, Sorter
+
+
+def _profile_allows(user, *methods):
+    if user.is_superuser:
+        return True
+    profile = getattr(user, 'profile', None)
+    return bool(profile and any(getattr(profile, m)() for m in methods))
+
+
+def _can_view(user):
+    return _profile_allows(user, 'can_view_dispatch_records', 'can_view_production_records', 'can_edit_production', 'can_approve_pm')
+
+
+def _can_fix(user):
+    return _profile_allows(user, 'can_edit_production', 'can_approve_pm')
+
+
+def _can_accept(user):
+    return _profile_allows(user, 'can_approve_pm')
+
+
+def _deny(request):
+    messages.error(request, 'You do not have permission to access this feature.')
+    return redirect('home')
+
+
+@login_required
+def dispatch_variances(request):
+    if not _can_view(request.user):
+        return _deny(request)
+    show_historic = request.GET.get('historic') == '1'
+    rows = variance.variances(historic=show_historic)
+    return render(request, 'dispatch_variances.html', {
+        'rows': rows,
+        'show_historic': show_historic,
+        'total_gap': sum(r['gap'] for r in rows),
+        'can_fix': _can_fix(request.user),
+        'can_accept': _can_accept(request.user),
+    })
+
+
+def _parse_int(raw):
+    try:
+        return max(0, int(str(raw or '0').replace(',', '').strip() or 0))
+    except ValueError:
+        return 0
+
+
+@login_required
+def dispatch_variance_fix(request, job_card_id):
+    if not _can_fix(request.user):
+        return _deny(request)
+    job = get_object_or_404(JobCard, pk=job_card_id)
+    row = variance.variance_for_job(job)
+    if not row:
+        messages.success(request, f'{job.job_card_no} has no open variance.')
+        return redirect('dispatch_variances')
+
+    if request.method == 'POST':
+        reason = (request.POST.get('reason') or '').strip()
+        print_sheets = _parse_int(request.POST.get('print_sheets'))
+        pack_qty = _parse_int(request.POST.get('pack_qty'))
+        try:
+            if not reason:
+                raise ValidationError('A reason is required.')
+            if not print_sheets and not pack_qty:
+                raise ValidationError('Enter the printing sheets and/or the packing quantity to log.')
+            entry_date = datetime.strptime(request.POST.get('entry_date') or '', '%Y-%m-%d').date()
+            sorter = Sorter.objects.filter(pk=request.POST.get('sorter') or None).first()
+            if pack_qty and not sorter:
+                raise ValidationError('Choose the sorter for the packing entry.')
+            variance.record_correction(
+                job, request.user, entry_date=entry_date, reason=reason,
+                print_sheets=print_sheets, print_shift=request.POST.get('print_shift') or 'A',
+                pack_qty=pack_qty, pack_shift=request.POST.get('pack_shift') or 'A', sorter=sorter,
+                operator=Operator.objects.filter(pk=request.POST.get('operator') or None).first(),
+                machine=Machine.objects.filter(pk=request.POST.get('machine') or None).first(),
+            )
+        except (ValidationError, ValueError) as exc:
+            msg = '; '.join(exc.messages) if isinstance(exc, ValidationError) else 'Enter a valid date.'
+            messages.error(request, f'Not saved: {msg}')
+        else:
+            left = variance.variance_for_job(job)
+            if left:
+                messages.warning(request, f'{job.job_card_no}: saved. {left["gap"]:,} pcs of the gap is still open.')
+            else:
+                messages.success(request, f'{job.job_card_no}: saved. Printed, packed and dispatched now agree.')
+            return redirect('dispatch_variances')
+
+    return render(request, 'dispatch_variance_fix.html', {
+        'row': row,
+        'job': job,
+        'today': row['last_dispatch'] or date.today(),
+        'sorters': Sorter.objects.filter(is_active=True).order_by('name'),
+        'operators': Operator.objects.filter(is_active=True).order_by('name'),
+        'machines': Machine.objects.filter(is_active=True).order_by('name') if hasattr(Machine, 'is_active') else Machine.objects.order_by('name'),
+        'post': request.POST,
+    })
+
+
+@login_required
+@require_POST
+def dispatch_variance_accept(request, job_card_id):
+    if not _can_accept(request.user):
+        return _deny(request)
+    job = get_object_or_404(JobCard, pk=job_card_id)
+    reason = (request.POST.get('reason') or '').strip()
+    row = variance.variance_for_job(job)
+    if not reason:
+        messages.error(request, 'A reason is required to accept a variance.')
+    elif row:
+        variance.accept(job, request.user, reason, row['gap'])
+        messages.success(request, f'{job.job_card_no}: accepted ({row["gap"]:,} pcs) - {reason}')
+    return redirect(request.POST.get('next') or 'dispatch_variances')
+
+
+@login_required
+@require_POST
+def dispatch_variance_accept_historic(request):
+    if not _can_accept(request.user):
+        return _deny(request)
+    reason = (request.POST.get('reason') or '').strip() or 'Historic backlog accepted'
+    count = 0
+    for row in variance.variances(historic=True):
+        variance.accept(row['job'], request.user, reason, row['gap'])
+        count += 1
+    messages.success(request, f'{count} historic variance(s) accepted - {reason}')
+    return redirect('dispatch_variances')

@@ -1014,6 +1014,11 @@ class Production(models.Model):
         help_text="Total impressions produced (sheets × passes)",
     )
 
+    is_variance_correction = models.BooleanField(
+        default=False,
+        help_text='Late entry made from the dispatch variance screen to record production that was not logged at the time. Skips the release-status and sheet-tolerance checks.',
+    )
+
     packing_qty = models.PositiveIntegerField(
         default=0,
         help_text="Good pieces packed (dispatchable)",
@@ -1168,7 +1173,11 @@ class Production(models.Model):
     def clean(self):
         errors = {}
 
-        if self.job_card and self.job_card.workflow_status not in JOB_CARD_PRODUCTION_CONTINUE_STATUSES:
+        if (
+            not self.is_variance_correction
+            and self.job_card
+            and self.job_card.workflow_status not in JOB_CARD_PRODUCTION_CONTINUE_STATUSES
+        ):
             errors['job_card'] = (
                 'Production can only start after the Job Card has been released for execution.'
             )
@@ -1211,6 +1220,14 @@ class Production(models.Model):
                     f'Packing qty + sorting waste cannot exceed allowed limit ({limit:,} pcs). '
                     f'Already logged: {already_used:,}; remaining: {max(0, limit - already_used):,}.'
                 )
+            if errors:
+                raise ValidationError(errors)
+            return
+
+        # A variance correction records sheets that really were printed but never
+        # logged, so the sheet/impression tolerance (the very limit that was
+        # exceeded) cannot be applied to it.
+        if self.is_variance_correction:
             if errors:
                 raise ValidationError(errors)
             return
@@ -1695,6 +1712,23 @@ class Dispatch(models.Model):
 
     def __str__(self):
         return f"{self.job_card.job_card_no} - {self.dispatch_date}"
+
+
+class JobCardVariance(models.Model):
+    """A manager's acceptance of a dispatch-vs-production gap on one job card.
+
+    The gap itself is always computed live (see core.variance); this row only
+    records that it was reviewed. If more is dispatched later the gap grows past
+    accepted_gap and the job shows as open again.
+    """
+    job_card = models.OneToOneField('JobCard', on_delete=models.CASCADE, related_name='variance_acceptance')
+    accepted_gap = models.PositiveIntegerField(default=0, help_text='Gap (pcs) that was accepted.')
+    reason = models.CharField(max_length=255)
+    accepted_by = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='accepted_variances')
+    accepted_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'{self.job_card.job_card_no}: accepted {self.accepted_gap} pcs'
 
 
 class DispatchChangeRequest(models.Model):

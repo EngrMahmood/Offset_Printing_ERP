@@ -1,0 +1,38 @@
+{% extends 'theme/base.html' %}
+{% load humanize %}
+
+{% block title %}Fix variance - {{ job.job_card_no }}{% endblock %}
+{% block header_title %}Fix variance: {{ job.job_card_no }}{% endblock %}
+{% block header_subtitle %}{{ job.SKU|default:'' }}{% endblock %}
+{% block header_actions %}<a href="{% url 'dispatch_variances' %}" class="erp-btn erp-btn-secondary">Back to variances</a>{% endblock %}
+
+{% block content %}
+<div class="erp-page-stack">
+<section class="erp-section-shell" style="max-width:820px;">
+    <div class="erp-panel">
+        <p>Order <b>{{ row.order_qty|intcomma }}</b> &middot; printed <b>{% if job.is_print_job %}{{ row.printed|intcomma }}{% else %}n/a{% endif %}</b> &middot; packed <b>{{ row.packed|intcomma }}</b> &middot; stock <b>{{ row.stock|intcomma }}</b> &middot; dispatched <b>{{ row.dispatched|intcomma }}</b> pcs.
+           Gap to explain: <b style="color:#b42318;">{{ row.gap|intcomma }} pcs</b>.</p>
+        <p class="erp-muted">Log only what was really printed/packed but missing from the system. These are marked "variance correction" and are not held to the 5% sheet tolerance.</p>
+        <form method="post">
+            {% csrf_token %}
+            <label>Entry date <input type="date" name="entry_date" value="{{ today|date:'Y-m-d' }}" required></label>
+            {% if job.is_print_job %}
+            <h4>1. Printing (log first &mdash; packing is capped at printed pcs)</h4>
+            <label>Missing good sheets <input type="number" min="0" name="print_sheets" value="{{ post.print_sheets|default:row.missing_print_sheets }}"></label>
+            <span class="erp-muted">({{ row.missing_print_pcs|intcomma }} pcs at {{ job.ups }} ups)</span>
+            <label>Shift <select name="print_shift"><option value="A">Shift A</option><option value="B">Shift B</option></select></label>
+            <label>Machine <select name="machine"><option value="">-</option>{% for m in machines %}<option value="{{ m.id }}">{{ m }}</option>{% endfor %}</select></label>
+            <label>Operator <select name="operator"><option value="">-</option>{% for o in operators %}<option value="{{ o.id }}">{{ o }}</option>{% endfor %}</select></label>
+            {% endif %}
+            <h4>{% if job.is_print_job %}2. {% endif %}Packing</h4>
+            <label>Missing packed pcs <input type="number" min="0" name="pack_qty" value="{{ post.pack_qty|default:row.gap }}"></label>
+            <label>Shift <select name="pack_shift"><option value="A">Shift A</option><option value="B">Shift B</option></select></label>
+            <label>Sorter <select name="sorter"><option value="">Select sorter</option>{% for s in sorters %}<option value="{{ s.id }}">{{ s }}</option>{% endfor %}</select></label>
+            <h4>Reason</h4>
+            <input type="text" name="reason" value="{{ post.reason }}" required style="width:100%;" placeholder="e.g. extra sheets printed on night shift, not entered">
+            <p style="margin-top:12px;"><button type="submit" class="erp-btn erp-btn-primary">Save correction</button></p>
+        </form>
+    </div>
+</section>
+</div>
+{% endblock %}

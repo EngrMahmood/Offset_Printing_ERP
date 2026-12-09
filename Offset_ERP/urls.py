@@ -8,6 +8,7 @@ from core.views import home
 from core import views
 from core import notification_views
 from core import job_card_finalization
+from core import variance_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -72,6 +73,10 @@ urlpatterns = [
     path('dispatch-job-card-search/', views.dispatch_job_card_search, name='dispatch_job_card_search'),
     path('dispatch-dc-duplicate-check/', views.dispatch_dc_duplicate_check, name='dispatch_dc_duplicate_check'),
     path('dispatch-records/', views.dispatch_records, name='dispatch_records'),
+    path('dispatch/variances/', variance_views.dispatch_variances, name='dispatch_variances'),
+    path('dispatch/variances/accept-historic/', variance_views.dispatch_variance_accept_historic, name='dispatch_variance_accept_historic'),
+    path('dispatch/variances/<int:job_card_id>/fix/', variance_views.dispatch_variance_fix, name='dispatch_variance_fix'),
+    path('dispatch/variances/<int:job_card_id>/accept/', variance_views.dispatch_variance_accept, name='dispatch_variance_accept'),
     path('dispatch/dc-pdf/', views.dispatch_dc_pdf, name='dispatch_dc_pdf'),
     path('dispatch/<int:dispatch_id>/request-change/', views.request_dispatch_change, name='request_dispatch_change'),
     path('dispatch/change-requests/', views.dispatch_change_queue, name='dispatch_change_queue'),

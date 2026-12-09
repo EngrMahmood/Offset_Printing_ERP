@@ -81,6 +81,8 @@ document.addEventListener('DOMContentLoaded', function(){
         ji('ji_gsm').textContent = info.gsm;
         ji('ji_colors').textContent = info.colors;
         ji('ji_job_type').textContent = info.job_type;
+        ji('ji_application').textContent = info.application || '-';
+        ji('ji_ups').textContent = info.ups || '-';
         ji('ji_due_date').textContent = info.due_date;
         ji('ji_order_qty').textContent = info.order_qty;
         ji('ji_required_sheets').textContent = info.required_sheets;

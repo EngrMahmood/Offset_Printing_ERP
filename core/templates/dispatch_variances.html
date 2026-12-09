@@ -1,0 +1,68 @@
+{% extends 'theme/base.html' %}
+{% load humanize %}
+
+{% block title %}Dispatch Variances - Offset ERP{% endblock %}
+{% block header_title %}Dispatch Variances{% endblock %}
+{% block header_subtitle %}Jobs where more was dispatched than was logged as packed. Dispatch is never blocked; printing and packing supervisors correct the entries here.{% endblock %}
+
+{% block content %}
+<div class="erp-page-stack">
+<section class="erp-section-shell">
+    <div class="erp-panel">
+        <div class="erp-panel__header">
+            <h3 class="erp-panel__title">{% if show_historic %}Historic backlog{% else %}Open variances{% endif %} &mdash; {{ rows|length }} job{{ rows|length|pluralize }}, {{ total_gap|intcomma }} pcs</h3>
+            <p class="erp-section-desc">
+                <b>Fix</b> logs the missing printing and packing (printing first, packing is capped at printed pieces); the row clears once printed, packed and dispatched agree.
+                <b>Accept</b> (production manager) closes it without entries, with a reason.
+            </p>
+            <p>
+                {% if show_historic %}<a href="{% url 'dispatch_variances' %}">&larr; Current variances</a>{% else %}<a href="{% url 'dispatch_variances' %}?historic=1">Historic backlog (dispatched before 10 Dec 2026)</a>{% endif %}
+            </p>
+        </div>
+        {% if show_historic and can_accept and rows %}
+        <form method="post" action="{% url 'dispatch_variance_accept_historic' %}" style="margin:0 0 12px;" onsubmit="return confirm('Accept all {{ rows|length }} historic variances?');">
+            {% csrf_token %}
+            <input type="text" name="reason" placeholder="Reason (default: Historic backlog accepted)" style="min-width:300px;">
+            <button type="submit" class="erp-btn erp-btn-secondary">Accept all historic</button>
+        </form>
+        {% endif %}
+        <div class="erp-table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Job Card</th><th>SKU</th><th>Order</th><th>Printed</th><th>Packed</th><th>Stock</th><th>Dispatched</th><th>Gap (pcs)</th><th>Last dispatch</th><th class="erp-col-actions">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for r in rows %}
+                    <tr>
+                        <td><a href="{% url 'dispatch_entry' %}?job_card={{ r.job.id }}"><strong>{{ r.job.job_card_no }}</strong></a></td>
+                        <td>{{ r.job.SKU|default:'-' }}</td>
+                        <td>{{ r.order_qty|intcomma }}</td>
+                        <td>{% if r.job.is_print_job %}{{ r.printed|intcomma }}{% else %}-{% endif %}</td>
+                        <td>{{ r.packed|intcomma }}</td>
+                        <td>{{ r.stock|intcomma }}</td>
+                        <td>{{ r.dispatched|intcomma }}</td>
+                        <td><strong style="color:#b42318;">{{ r.gap|intcomma }}</strong>{% if r.accepted_gap %}<br><span class="erp-muted">grew after accept ({{ r.accepted_gap|intcomma }})</span>{% endif %}</td>
+                        <td>{{ r.last_dispatch|date:'d M Y' }}</td>
+                        <td>
+                            {% if can_fix %}<a class="erp-btn erp-btn-primary erp-btn-sm" href="{% url 'dispatch_variance_fix' r.job.id %}">Fix</a>{% endif %}
+                            {% if can_accept %}
+                            <form method="post" action="{% url 'dispatch_variance_accept' r.job.id %}" style="display:inline-flex;gap:4px;margin-top:4px;">
+                                {% csrf_token %}
+                                <input type="text" name="reason" placeholder="Reason to accept" required style="width:150px;">
+                                <button type="submit" class="erp-btn erp-btn-secondary erp-btn-sm">Accept</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="10" class="erp-muted">No open variances.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+</div>
+{% endblock %}
