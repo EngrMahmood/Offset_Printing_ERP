@@ -25,11 +25,23 @@
             </p>
         </div>
         {% if show_historic and can_accept and rows %}
-        <form method="post" action="{% url 'dispatch_variance_accept_historic' %}" style="margin:0 0 12px;" onsubmit="return confirm('Accept all {{ rows|length }} historic variances?');">
+        <form method="post" action="{% url 'dispatch_variance_accept_historic' %}" id="accept-all-form" style="margin:0 0 12px;padding:12px;border:1px solid #fca5a5;background:#fef2f2;border-radius:8px;">
             {% csrf_token %}
-            <input type="text" name="reason" placeholder="Reason (default: Historic backlog accepted)" style="min-width:300px;">
-            <button type="submit" class="erp-btn erp-btn-secondary">Accept all historic</button>
+            <div style="font-weight:700;color:#991b1b;margin-bottom:6px;">Accept ALL {{ rows|length }} historic variances at once</div>
+            <div class="erp-muted" style="margin-bottom:8px;">This closes every job in this list without any printing/packing entries. Use it only when you are sure none of these gaps can be corrected. Write the reason, then type the confirmation phrase.</div>
+            <input type="text" name="reason" placeholder="Reason (required, in words)" required minlength="8" style="min-width:320px;">
+            <input type="text" name="confirm" id="accept-all-confirm" placeholder="Type ACCEPT ALL {{ rows|length }} to confirm" autocomplete="off" required style="min-width:240px;">
+            <button type="submit" id="accept-all-btn" class="erp-btn erp-btn-secondary" disabled>Accept all historic</button>
         </form>
+        <script>
+        (function () {
+            var c = document.getElementById('accept-all-confirm'), b = document.getElementById('accept-all-btn');
+            c.addEventListener('input', function () { b.disabled = c.value.trim().toUpperCase() !== 'ACCEPT ALL {{ rows|length }}'; });
+            document.getElementById('accept-all-form').addEventListener('submit', function (e) {
+                if (!confirm('Are you sure? This closes {{ rows|length }} jobs without any entries.')) e.preventDefault();
+            });
+        })();
+        </script>
         {% endif %}
         <div style="display:flex;gap:10px;align-items:center;margin:0 0 10px;">
             <input type="search" id="var-search" placeholder="Search job card or SKU..." style="min-width:320px;" autocomplete="off">
@@ -66,9 +78,9 @@
                         <td>
                             {% if can_fix %}<a class="erp-btn erp-btn-primary erp-btn-sm" href="{% url 'dispatch_variance_fix' r.job.id %}">Fix</a>{% endif %}
                             {% if can_accept %}
-                            <form method="post" action="{% url 'dispatch_variance_accept' r.job.id %}" style="display:inline-flex;gap:4px;margin-top:4px;">
+                            <form method="post" action="{% url 'dispatch_variance_accept' r.job.id %}" style="display:inline-flex;gap:4px;margin-top:4px;" onsubmit="return confirm('Accept this variance for {{ r.job.job_card_no }} without any entries?');">
                                 {% csrf_token %}
-                                <input type="text" name="reason" placeholder="Reason to accept" required style="width:150px;">
+                                <input type="text" name="reason" placeholder="Reason to accept" required minlength="8" style="width:150px;">
                                 <button type="submit" class="erp-btn erp-btn-secondary erp-btn-sm">Accept</button>
                             </form>
                             {% endif %}

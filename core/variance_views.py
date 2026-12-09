@@ -6,6 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from . import variance
@@ -31,6 +32,16 @@ def _can_fix(user):
 
 def _can_accept(user):
     return _profile_allows(user, 'can_approve_pm')
+
+
+MIN_REASON_LEN = 8
+
+
+def _reason_problem(reason):
+    """Why a reason is not good enough to close variances (None when fine)."""
+    if len(reason) < MIN_REASON_LEN or not any(ch.isalpha() for ch in reason):
+        return f'Write a real reason (at least {MIN_REASON_LEN} characters, in words), not just a number or a short code.'
+    return None
 
 
 def _deny(request):
@@ -137,6 +148,8 @@ def dispatch_variance_accept(request, job_card_id):
     row = variance.variance_for_job(job)
     if not reason:
         messages.error(request, 'A reason is required to accept a variance.')
+    elif _reason_problem(reason):
+        messages.error(request, _reason_problem(reason))
     elif row:
         variance.accept(job, request.user, reason, row['gap'])
         messages.success(request, f'{job.job_card_no}: accepted ({row["gap"]:,} pcs) - {reason}')
@@ -148,10 +161,16 @@ def dispatch_variance_accept(request, job_card_id):
 def dispatch_variance_accept_historic(request):
     if not _can_accept(request.user):
         return _deny(request)
-    reason = (request.POST.get('reason') or '').strip() or 'Historic backlog accepted'
-    count = 0
-    for row in variance.variances(historic=True):
+    reason = (request.POST.get('reason') or '').strip()
+    rows = variance.variances(historic=True)
+    phrase = f'ACCEPT ALL {len(rows)}'
+    if _reason_problem(reason):
+        messages.error(request, 'Nothing was accepted. ' + _reason_problem(reason))
+        return redirect(reverse('dispatch_variances') + '?historic=1')
+    if (request.POST.get('confirm') or '').strip().upper() != phrase:
+        messages.error(request, f'Nothing was accepted. To confirm, type exactly: {phrase}')
+        return redirect(reverse('dispatch_variances') + '?historic=1')
+    for row in rows:
         variance.accept(row['job'], request.user, reason, row['gap'])
-        count += 1
-    messages.success(request, f'{count} historic variance(s) accepted - {reason}')
+    messages.success(request, f'{len(rows)} historic variance(s) accepted - {reason}')
     return redirect('dispatch_variances')

@@ -154,8 +154,23 @@ class VarianceViewTests(VarianceBase, TestCase):
         self.assertEqual(variance.variances(), [])
         JobCardVariance.objects.all().delete()
         Dispatch.objects.update(dispatch_date=date(2026, 11, 20))
-        self.c.post(reverse('dispatch_variance_accept_historic'), {})
+        url = reverse('dispatch_variance_accept_historic')
+        # no phrase / bad reason: nothing is accepted
+        self.c.post(url, {'reason': 'Backlog closed by management'})
+        self.assertEqual(len(variance.variances()), 1)
+        self.c.post(url, {'reason': '2548', 'confirm': 'ACCEPT ALL 1'})
+        self.assertEqual(len(variance.variances()), 1)
+        self.c.post(url, {'reason': 'Backlog closed by management', 'confirm': 'ACCEPT ALL 5'})
+        self.assertEqual(len(variance.variances()), 1)
+        self.assertEqual(JobCardVariance.objects.count(), 0)
+        # correct reason + exact phrase: accepted
+        self.c.post(url, {'reason': 'Backlog closed by management', 'confirm': 'accept all 1'})
         self.assertEqual(variance.variances(), [])
+        self.assertEqual(JobCardVariance.objects.get().reason, 'Backlog closed by management')
+
+    def test_single_accept_rejects_number_only_reason(self):
+        self.c.post(reverse('dispatch_variance_accept', args=[self.job.pk]), {'reason': '2548'})
+        self.assertEqual(len(variance.variances()), 1)
 
 
 class VarianceTabsTests(VarianceBase, TestCase):
