@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-TRIAGE_OVERDUE_AFTER = timedelta(hours=4)
+TRIAGE_OVERDUE_AFTER = timedelta(hours=24)
 IN_PROGRESS_STALE_AFTER = timedelta(hours=24)
 
 
@@ -19,16 +19,34 @@ class FaultCategory(models.Model):
         return self.name
 
 
+class LiveManager(models.Manager):
+    """Rows archived at go-live stay in the database but no screen, report or export sees them."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(archived_at__isnull=True)
+
+
+class LiveLineManager(models.Manager):
+    """Part and service lines of archived tickets are hidden with their ticket."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(record__archived_at__isnull=True)
+
+
 class MaintenanceRecord(models.Model):
+    objects = LiveManager()
+    all_objects = models.Manager()
+
     MAINTENANCE_TYPE_CHOICES = [
         ('PREVENTIVE', 'Preventive'),
         ('CORRECTIVE', 'Corrective'),
         ('BREAKDOWN', 'Breakdown'),
-        ('PREDICTIVE', 'Predictive'),
+        ('IMPROVEMENT', 'Improvement'),
     ]
     EXECUTION_TYPE_CHOICES = [
         ('IN_HOUSE', 'In-house'),
-        ('OUTSOURCE', 'Outsource'),
+        ('OUTSOURCE', 'Outside'),
+        ('BOTH', 'In-house and outside'),
     ]
     PRIORITY_CHOICES = [
         ('LOW', 'Low'),
@@ -37,21 +55,18 @@ class MaintenanceRecord(models.Model):
         ('CRITICAL', 'Critical'),
     ]
     STATUS_CHOICES = [
-        ('PENDING_APPROVAL', 'Pending Approval'),
-        ('REPORTED', 'Reported'),
-        ('DIAGNOSED', 'Diagnosed'),
-        ('AWAITING_PARTS', 'Awaiting Parts'),
-        ('AWAITING_VENDOR', 'Awaiting Vendor'),
-        ('IN_PROGRESS', 'In Progress'),
-        ('COMPLETED', 'Completed'),
-        ('VERIFIED', 'Verified'),
-        ('CLOSED', 'Closed'),
-        ('REJECTED', 'Rejected'),
+        ('OPEN', 'Open'),
+        ('IN_PROGRESS', 'In progress'),
+        ('WAITING', 'Waiting'),
+        ('DONE', 'Done - awaiting approval'),
+        ('APPROVED', 'Approved'),
         ('CANCELLED', 'Cancelled'),
     ]
-    OPEN_STATUSES = {
-        'PENDING_APPROVAL', 'REPORTED', 'DIAGNOSED', 'AWAITING_PARTS', 'AWAITING_VENDOR', 'IN_PROGRESS', 'COMPLETED',
-    }
+    # Work still to be done. A DONE job is finished as far as the machine is concerned:
+    # approval never holds up downtime or planning.
+    OPEN_STATUSES = {'OPEN', 'IN_PROGRESS', 'WAITING'}
+    FINISHED_STATUSES = {'DONE', 'APPROVED'}
+    WAITING_FOR_CHOICES = [('', ''), ('PARTS', 'Spare parts'), ('VENDOR', 'Outside work')]
 
     record_no = models.CharField(max_length=30, unique=True, blank=True, null=True, verbose_name='Record No.')
     machine = models.ForeignKey('core.Machine', on_delete=models.PROTECT, related_name='maintenance_records')
@@ -68,7 +83,14 @@ class MaintenanceRecord(models.Model):
     spare_parts_needed = models.BooleanField(default=False)
     repair_needed = models.BooleanField(default=False)
     repair_details = models.TextField(blank=True)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='REPORTED', db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='OPEN', db_index=True)
+    waiting_for = models.CharField(max_length=10, choices=WAITING_FOR_CHOICES, blank=True, default='')
+    expected_back_at = models.DateTimeField(
+        null=True, blank=True, help_text='When a stopped machine is expected to run again. Planning stays blocked until Done.',
+    )
+    blocks_planning = models.BooleanField(
+        default=True, help_text='Switched off for tickets that existed before the new workflow, so old data never blocks planning.',
+    )
     assigned_to = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='maintenance_records_assigned',
@@ -86,11 +108,16 @@ class MaintenanceRecord(models.Model):
     repair_action = models.TextField(blank=True, help_text='What was actually done. Required before completing the repair.')
     TEST_RESULT_CHOICES = [('', 'Not tested'), ('PASS', 'Passed'), ('FAIL', 'Failed')]
     test_result = models.CharField(max_length=10, choices=TEST_RESULT_CHOICES, blank=True, default='')
-    verified_by = models.ForeignKey(
+    done_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
-        related_name='maintenance_records_verified',
+        related_name='maintenance_records_done',
     )
-    verified_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='maintenance_records_approved',
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True, db_index=True)
     pm_plan = models.ForeignKey(
         'PreventiveMaintenancePlan', on_delete=models.SET_NULL, null=True, blank=True, related_name='generated_records',
         help_text='The preventive plan occurrence that generated this ticket.',
@@ -152,7 +179,7 @@ class MaintenanceRecord(models.Model):
 
     @property
     def is_triage_overdue(self):
-        return self.status == 'REPORTED' and timezone.now() - self.created_at > TRIAGE_OVERDUE_AFTER
+        return self.status == 'OPEN' and timezone.now() - self.created_at > TRIAGE_OVERDUE_AFTER
 
     @property
     def is_stale_in_progress(self):
@@ -163,6 +190,8 @@ class MaintenanceRecord(models.Model):
 
 
 class MaintenanceSparePart(models.Model):
+    objects = LiveLineManager()
+    all_objects = models.Manager()
     record = models.ForeignKey(MaintenanceRecord, on_delete=models.CASCADE, related_name='spare_parts')
     description = models.CharField(max_length=255)
     quantity = models.DecimalField(max_digits=12, decimal_places=2)
@@ -182,6 +211,8 @@ class MaintenanceSparePart(models.Model):
 
 
 class MaintenanceServiceJob(models.Model):
+    objects = LiveLineManager()
+    all_objects = models.Manager()
     record = models.ForeignKey(MaintenanceRecord, on_delete=models.CASCADE, related_name='service_jobs')
     vendor = models.CharField(max_length=150, blank=True)
     scope = models.TextField()
@@ -198,9 +229,14 @@ class MaintenanceServiceJob(models.Model):
 
 
 class MachineDowntime(models.Model):
+    objects = LiveManager()
+    all_objects = models.Manager()
+    archived_at = models.DateTimeField(null=True, blank=True)
+
     REASON_CHOICES = [
         ('BREAKDOWN', 'Breakdown'),
         ('PLANNED_PM', 'Planned PM'),
+        ('IMPROVEMENT', 'Improvement'),
         ('AWAITING_PART', 'Awaiting Part'),
         ('AWAITING_VENDOR', 'Awaiting Vendor'),
         ('OTHER', 'Other'),
@@ -298,6 +334,9 @@ class MaintenanceApproval(models.Model):
 
 
 class PreventiveMaintenancePlan(models.Model):
+    objects = LiveManager()
+    all_objects = models.Manager()
+
     INTERVAL_TYPE_CHOICES = [
         ('DAYS', 'Days'),
         ('IMPRESSIONS', 'Impressions'),
@@ -309,6 +348,14 @@ class PreventiveMaintenancePlan(models.Model):
     interval_value = models.PositiveIntegerField(help_text='Days between services, or impressions between services.')
     last_done_at = models.DateField(null=True, blank=True)
     next_due_at = models.DateField(null=True, blank=True)
+    duration_hours = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0,
+        help_text='Hours the service takes. Planning loses only these hours on the due date. 0 = the whole shift.',
+    )
+    shift = models.CharField(
+        max_length=1, blank=True, default='', choices=[('', 'As in plan settings'), ('D', 'Day shift'), ('N', 'Night shift')],
+    )
+    archived_at = models.DateTimeField(null=True, blank=True)
     next_due_impressions = models.PositiveIntegerField(
         null=True, blank=True,
         help_text='Cumulative impressions (from Production entries) at which the next service is due.',

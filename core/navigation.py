@@ -21,6 +21,7 @@ NAV_PERMISSION_CODES = {
     'audit': 'nav.audit',
     'item_request': 'nav.item_request',
     'maintenance': 'nav.maintenance',
+    'maintenance_requests': 'nav.maintenance_requests',
     'chat': 'nav.chat',
     'bot': 'nav.bot',
     'bom': 'nav.bom',
@@ -209,6 +210,8 @@ def get_nav_permissions(request: Any) -> dict[str, bool | str]:
         'can_access_audit': _allow('audit'),
         'can_access_item_request': _allow('item_request'),
         'can_access_maintenance': _allow('maintenance'),
+        # The Requests screen alone (Flexo, Graphics) - or anyone with the whole module.
+        'can_access_maintenance_requests': _allow('maintenance') or _allow('maintenance_requests'),
         'can_access_bom': _allow('bom'),
         'can_access_flexo': _allow('flexo'),
         'can_access_chat': _allow('chat'),

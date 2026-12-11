@@ -89,24 +89,32 @@ def lane_machines(settings_obj):
     return {lane: [by_lower[n.lower()] for n in _split_names(names) if n.lower() in by_lower] for lane, names in config.items()}
 
 
-def blocked_slots(machines, dates, settings_obj):
-    """{(machine_id, date, shift)} that cannot run: preventive maintenance dates plus planner blocks."""
+def slot_losses(machines, dates, settings_obj):
+    """{(machine_id, date, shift): (share of the shift lost, reason)} - maintenance plus planner blocks."""
     from production_plan.models import PlanBlock
 
-    blocked = set()
     ids = [m.id for m in machines]
+    losses = {}
     try:
-        from maintenance.models import PreventiveMaintenancePlan
+        from maintenance.planning_block import slot_losses as maintenance_losses
 
-        for plan in PreventiveMaintenancePlan.objects.filter(is_active=True, machine_id__in=ids, next_due_at__in=dates):
-            for shift in (SHIFTS if settings_obj.pm_block_shift == 'B' else (settings_obj.pm_block_shift,)):
-                blocked.add((plan.machine_id, plan.next_due_at, shift))
-    except Exception:                                                        # the maintenance module is optional here
+        losses = maintenance_losses(ids, dates, shift_hours=int(settings_obj.shift_hours), pm_shift=settings_obj.pm_block_shift)
+    except ImportError:                                                     # the maintenance module is optional here
         pass
     for block in PlanBlock.objects.filter(machine_id__in=ids, date__in=dates):
         for shift in (SHIFTS if block.shift == 'B' else (block.shift,)):
-            blocked.add((block.machine_id, block.date, shift))
-    return blocked
+            losses[(block.machine_id, block.date, shift)] = (1.0, block.reason or 'blocked by the planner')
+    return losses
+
+
+def blocked_slots(machines, dates, settings_obj):
+    """{(machine_id, date, shift)} that cannot run at all."""
+    return {key for key, (lost, _reason) in slot_losses(machines, dates, settings_obj).items() if lost >= 1}
+
+
+def available_capacity(machine_id, day, shift, settings_obj, losses):
+    lost = losses.get((machine_id, day, shift), (0.0, ''))[0]
+    return int(round(slot_capacity(day, shift, settings_obj) * (1 - lost)))
 
 
 # ----------------------------------------------------------------------------- jobs
@@ -282,7 +290,8 @@ def build_plan(morning, settings_obj, base_items=None, today=None):
     dates = working_dates_from(morning, int(settings_obj.horizon_working_days), settings_obj)
     machines_by_lane = lane_machines(settings_obj)
     all_machines = [m for ms in machines_by_lane.values() for m in ms]
-    blocked = blocked_slots(all_machines, dates, settings_obj)
+    losses = slot_losses(all_machines, dates, settings_obj)
+    blocked = {key for key, (lost, _reason) in losses.items() if lost >= 1}
     info = load_jobs(settings_obj, today)
 
     build = Build(dates=dates)
@@ -293,7 +302,7 @@ def build_plan(morning, settings_obj, base_items=None, today=None):
 
     for lane, machines in machines_by_lane.items():
         slots_by_lane[lane] = [
-            Slot(machine=m, date=d, shift=sh, cap=0 if (m.id, d, sh) in blocked else slot_capacity(d, sh, settings_obj))
+            Slot(machine=m, date=d, shift=sh, cap=available_capacity(m.id, d, sh, settings_obj, losses))
             for d in dates for sh in SHIFTS for m in machines
         ]
     slot_index = {(s.machine.id, s.date, s.shift): s for slots in slots_by_lane.values() for s in slots}
@@ -323,8 +332,13 @@ def build_plan(morning, settings_obj, base_items=None, today=None):
         if slot is None:                                                   # a machine that left the lane
             removed_other.append(item['jc_number'])
             continue
-        if slot.cap == 0 and not (item.get('pinned') or item.get('manual')):
+        kept_by_hand = item.get('pinned') or item.get('manual')
+        if slot.cap == 0 and not kept_by_hand:
             continue                                                       # slot now blocked: the job returns to the pool
+        if (item['machine_id'], item['plan_date'], item['shift']) in losses and not kept_by_hand:
+            qty = min(qty, slot.free)                                      # part of the shift is lost: the rest goes back
+            if qty <= 0:
+                continue
         carried_by_job[item['planning_job_id']] += qty
         seq[(slot.machine.id, slot.date, slot.shift)] = max(seq[(slot.machine.id, slot.date, slot.shift)], item['sequence'])
         slot.load += qty

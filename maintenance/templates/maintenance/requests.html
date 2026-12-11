@@ -1,0 +1,56 @@
+{% extends 'theme/base.html' %}
+
+{% block title %}Parts and service requests{% endblock %}
+{% block header_title %}Parts and service requests{% endblock %}
+{% block header_subtitle %}Maintenance parts and outside services are raised here, with or without a ticket.{% endblock %}
+{% block extra_head %}{% include 'maintenance/_style.html' %}{% endblock %}
+
+{% block content %}
+<div class="erp-page-stack">
+    {% if may_raise %}
+    <section class="erp-section-shell">
+        <details class="mx-do" {% if form.errors %}open{% endif %}>
+            <summary class="erp-btn erp-btn-primary mx-big">New request</summary>
+            <form method="post" enctype="multipart/form-data" class="mx-form">
+                {% csrf_token %}
+                {% for error in form.non_field_errors %}<div class="erp-alert erp-alert-danger">{{ error }}</div>{% endfor %}
+                {% for field in form %}
+                <div class="erp-input-group">
+                    <label class="erp-input-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}<div class="erp-alert erp-alert-danger">{{ field.errors|striptags }}</div>{% endif %}
+                </div>
+                {% endfor %}
+                <button type="submit" class="erp-btn erp-btn-primary mx-big">Send for approval</button>
+            </form>
+        </details>
+    </section>
+    {% endif %}
+
+    <section class="erp-section-shell">
+        {% if not sees_all %}<p class="mx-muted">You see the requests you raised.</p>{% endif %}
+        <div class="erp-table-wrap erp-table-dense">
+            <table class="erp-table">
+                <thead><tr><th>Request</th><th>Item</th><th>Machine</th><th>Ticket</th><th>Status</th><th>Needed by</th><th>Raised by</th></tr></thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr>
+                        <td style="white-space:nowrap;"><a href="{% url 'supply_chain:item_request_detail' row.request.pk %}">{{ row.request.request_no|default:row.request.pk }}</a></td>
+                        <td>{{ row.request.item_title }}</td>
+                        <td>{{ row.request.machine_display|default:'—' }}</td>
+                        <td style="white-space:nowrap;">
+                            {% if not row.record %}<span class="mx-muted">Direct</span>
+                            {% elif sees_all %}<a href="{% url 'maintenance:record_detail' row.record.pk %}">{{ row.record.record_no }}</a>
+                            {% else %}{{ row.record.record_no }}{% endif %}
+                        </td>
+                        <td>{{ row.request.get_status_display }}</td>
+                        <td>{{ row.request.needed_by|date:"d M"|default:'—' }}</td>
+                        <td>{{ row.request.raised_by.get_full_name|default:row.request.raised_by.username }}</td>
+                    </tr>
+                    {% empty %}<tr><td colspan="7">No requests yet.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}

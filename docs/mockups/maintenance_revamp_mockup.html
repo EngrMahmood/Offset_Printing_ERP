@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maintenance — mockup</title>
+<style>
+:root{--primary:#1f4f8a;--success:#1f7a4d;--danger:#b5282a;--warning:#b77700;--bg:#f3f5f8;--surface:#fff;--border:#d9e2ec;--text:#172434;--muted:#5f6f82}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'IBM Plex Sans','Inter',Arial,sans-serif;font-size:14px}
+.note{background:#fff6dc;border-bottom:1px solid #ecd9a0;padding:6px 16px;font-size:12px;text-align:center}
+nav{background:var(--primary);display:flex;gap:4px;padding:0 12px;align-items:center;flex-wrap:wrap}
+nav b{color:#fff;margin-right:12px;padding:14px 4px}
+nav label{margin-left:auto;color:#cfe0f5;font-size:12px;display:flex;gap:6px;align-items:center;padding:6px 0}
+nav select{width:auto;padding:6px 8px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:#cfe0f5;padding:14px 12px;font:inherit;cursor:pointer}
+nav button.on{color:#fff;border-bottom-color:#fff;font-weight:600}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.spread{justify-content:space-between}
+h1{font-size:20px;margin:0}
+h2{font-size:15px;margin:22px 0 8px;display:flex;gap:8px;align-items:center}
+.count{background:#e4eaf2;border-radius:999px;padding:1px 9px;font-size:12px}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.good{background:var(--success);border-color:var(--success);color:#fff}
+.btn.big{font-size:17px;padding:15px 24px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+input,select,textarea{font:inherit;border:1px solid var(--border);border-radius:8px;padding:10px;width:100%;background:#fff;color:var(--text)}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.card{background:var(--surface);border:1px solid var(--border);border-left:5px solid var(--border);border-radius:10px;padding:12px 14px;cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%}
+.card:hover{box-shadow:0 8px 18px rgba(16,33,52,.1)}
+.card.stop{border-left-color:var(--danger)}
+.card.work{border-left-color:var(--primary)}
+.card.wait{border-left-color:var(--warning)}
+.card.done{border-left-color:var(--success)}
+.card .m{font-weight:700;font-size:16px}
+.tag{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;background:#e4eaf2}
+.tag.red{background:#fbe4e4;color:var(--danger)}
+.tag.amber{background:#fdf0d2;color:#8a5a00}
+.tag.blue{background:#e1ecfa;color:var(--primary)}
+.tag.green{background:#ddf2e7;color:var(--success)}
+.empty{border:1px dashed var(--border);border-radius:10px;padding:14px;color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:14px}
+.steps{display:flex;gap:6px;margin:14px 0}
+.steps div{flex:1;border-top:5px solid var(--border);padding-top:6px;font-size:12px;color:var(--muted)}
+.steps div.on{border-color:var(--primary);color:var(--text);font-weight:700}
+.steps div.past{border-color:var(--success)}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.log{list-style:none;margin:0;padding:0}
+.log li{border-left:3px solid var(--border);padding:2px 0 10px 12px}
+.check{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border)}
+.check input[type=checkbox]{width:22px;height:22px;flex:none}
+.overlay{position:fixed;inset:0;background:rgba(10,25,45,.45);display:none;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto;z-index:5}
+.overlay.on{display:flex}
+.sheet{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:460px}
+.sheet label{display:block;font-weight:600;margin:14px 0 6px}
+.choice{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.choice button{padding:14px;border:2px solid var(--border);border-radius:10px;background:#fff;font:inherit;font-weight:600;cursor:pointer}
+.choice button.on{border-color:var(--primary);background:#e9f1fb}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{border:1px solid var(--border);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;cursor:pointer}
+.chips button.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:14px}
+.kpi{background:#fff;border:1px solid var(--border);border-radius:10px;padding:14px}
+.kpi .v{font-size:28px;font-weight:700}
+.bar{display:grid;grid-template-columns:150px 1fr 60px;gap:10px;align-items:center;padding:6px 0}
+.bar i{display:block;height:14px;border-radius:4px;background:var(--primary)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--border)}
+.line{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.partrow{display:grid;grid-template-columns:1fr 70px 80px;gap:8px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.partrow .full{grid-column:1/-1}
+.thumb{max-width:160px;max-height:120px;border-radius:8px;border:1px solid var(--border)}
+.scroll{overflow-x:auto}
+.ir{border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:10px}
+.link{background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--primary);text-decoration:underline;cursor:pointer;white-space:nowrap}
+.stages{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin-top:10px}
+.stages div{border-top:4px solid var(--border);padding-top:4px;font-size:11px;color:var(--muted)}
+.stages div.past{border-color:var(--success);color:var(--text)}
+.sheet.wide{max-width:640px}
+.sheet td:first-child{font-weight:600;width:40%}
+.new{background:#fff6dc;border:1px solid #ecd9a0;border-radius:6px;padding:0 6px;font-size:11px;font-weight:600;color:#8a5a00}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--text);color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:9;max-width:92%}
+@media(max-width:600px){nav b{width:100%;padding:10px 4px 0}nav button{flex:1}.btn.big{width:100%}.actions .btn{width:100%}.bar{grid-template-columns:90px 1fr 50px}}
+</style>
+</head>
+<body>
+<div class="note">Mockup for layout feedback only. Sample data, nothing is saved — reloading starts over.</div>
+<nav>
+  <b>Maintenance</b>
+  <button data-go="board">1. Board</button>
+  <button data-go="ticket">2. Ticket</button>
+  <button data-go="reports">3. Reports</button>
+  <button data-go="plans">4. Preventive</button>
+  <button data-go="requests">5. Requests</button>
+  <label>View as <select id="role"><option>Maintenance</option><option>Production</option><option>Manager</option><option value="Requests only">Flexo / Graphics</option></select></label>
+</nav>
+<main id="view"></main>
+<div class="overlay" id="overlay"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const MACHINES = ['SM 74','GTO 1A','GTO 1B','GTO 2A','GTO 2B','GTO 2C','Cutter','Flexo'];
+const H = 36e5, NOW = Date.now();
+const t = (id, machine, text, status, stopped, hoursAgo, extra={}) =>
+  Object.assign({id, machine, text, status, stopped, created:NOW-hoursAgo*H, log:[['Reported by Production', NOW-hoursAgo*H]]}, extra);
+let tickets = [
+  t(121,'SM 74','Unit 5 cam follower noise, sheets marking','open',true,2),
+  t(120,'GTO 2C','Sheet counter not working','open',false,20),
+  t(119,'GTO 1A','Impression is not engaging','progress',true,5,{owner:'Engineer',areas:['Mechanical','Electrical']}),
+  t(118,'GTO 2A','Delivery bar dropping sheets','waiting',false,50,{owner:'Engineer',areas:['Mechanical'],requests:[{kind:'Part',no:'IR-MNT-2026-0041',text:'Delivery gripper bar',qty:1,uom:'Pcs',partNo:'GB-52-017',need:'2026-12-18',photo:'sample',stage:2,pr:'PR-2210',po:'PO-4512',sku:'SKU-SAMPLE-01',code:'MNT-0001',codeDate:'2026-12-10',supplier:'Sample Supplier'},{kind:'Part',no:'IR-MNT-2026-0042',text:'Gripper spring',qty:8,uom:'Pcs',partNo:'SP-8',need:'2026-12-14',stage:3,pr:'PR-2211',po:'PO-4513',supplier:'Sample Supplier',received:true},{kind:'Outside work',no:'IR-SRV-2026-0007',text:'Re-grind delivery shaft',qty:1,uom:'Job',need:'2026-12-16',stage:0,vendor:'Sample Workshop'}]}),
+  t(117,'GTO 2B','Weekly preventive maintenance','open',false,30,{pm:true,plan:1,hours:3,due:'Overdue 1 day',checks:[['Clean ink rollers and ductor',false],['Check dampening solution pH and conductivity',false],['Grease cylinder bearings',false],['Check feeder suckers and belts',false],['Inspect delivery grippers',false]]}),
+  t(116,'Cutter','Blade changed','done',false,70,{owner:'Engineer',approved:true,doneAt:NOW-66*H,work:'Replaced blade, test cut OK'}),
+];
+let plans = [
+  {id:1, machine:'GTO 2B', name:'Weekly service', every:'Every week, Saturday', hours:3, next:'Overdue 1 day', checks:['Clean ink rollers and ductor','Grease cylinder bearings']},
+  {id:2, machine:'SM 74', name:'Monthly service', every:'Every month', hours:4, next:'In 6 days', checks:['Check gripper pads','Check oil levels','Clean air pump filter']},
+  {id:3, machine:'GTO 1A', name:'Roller and blanket service', every:'Every 500,000 impressions', hours:6, next:'120,000 impressions left', checks:['Set roller pressure','Inspect blanket']},
+];
+const AREAS = ['Mechanical','Electrical','Electronic','Pneumatic','Hydraulic','Other'];
+let irSeq = {MNT:43, SRV:8};
+const irNo = kind => { const c = kind==='Part'?'MNT':'SRV'; return `IR-${c}-2026-${String(irSeq[c]++).padStart(4,'0')}`; };
+const STAGES = ['Submitted','Approved','In procurement','Received'];
+const stageOf = r => r.received ? stagesOf(r).length-1 : (r.stage||0);
+const SERVICE_STAGES = ['Submitted','Approved','Code opening / PO','Vendor working','Returned'];
+const stagesOf = r => r.kind==='Part' ? STAGES : SERVICE_STAGES;
+let direct = [{kind:'Part', no:'IR-MNT-2026-0040', text:'Machine grease', qty:5, uom:'Kg', stage:1, need:'2026-12-20', machine:'', purpose:'General workshop stock'}];
+let current = 121, screen = 'board', search = '', period = 30, nextId = 122;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ago = ms => { const h = Math.floor((Date.now()-ms)/H); return h < 1 ? 'just now' : h < 24 ? h+' h ago' : Math.floor(h/24)+' d ago'; };
+const ref = x => 'MNT-' + x.id;
+const find = () => tickets.find(x => x.id === current);
+const say = msg => { const e=$('#toast'); e.textContent=msg; e.style.display='block'; clearTimeout(say.h); say.h=setTimeout(()=>e.style.display='none',3200); };
+const note = (x, msg) => x.log.push([msg, Date.now()]);
+const LABEL = {open:['Open','tag'],progress:['In progress','tag blue'],waiting:['Waiting','tag amber'],done:['Done','tag green']};
+const tag = x => x.status==='done' && !x.approved ? '<span class="tag amber">Done · awaiting approval</span>' : `<span class="${LABEL[x.status][1]}">${x.status==='done'?'Approved':LABEL[x.status][0]}</span>`;
+const isDown = x => x.stopped && x.status !== 'done';
+let role = 'Maintenance';
+const canWork = () => role==='Maintenance' || role==='Manager';
+const canApprove = () => role==='Production' || role==='Manager';
+const isPlanned = x => x.pm || x.improvement;
+const blockTag = x => isDown(x) ? `<span class="tag amber">Planning blocked until ${x.back?esc(x.back):'Done'}</span>` : '';
+const typeOf = x => x.pm ? 'Preventive' : x.improvement ? 'Improvement' : x.stopped ? 'Breakdown' : 'Corrective';
+const typeTag = x => `<span class="tag ${{Preventive:'green',Breakdown:'red',Corrective:'blue',Improvement:'amber'}[typeOf(x)]}">${typeOf(x)}</span>`;
+const waitText = x => { const n = (x.requests||[]).filter(r=>!r.received).length; return n ? `Waiting for ${n} item${n>1?'s':''}` : 'All items received'; };
+
+/* ---------- 1. board ---------- */
+function card(x){
+  const cls = isDown(x) ? 'stop' : {open:'',progress:'work',waiting:'wait',done:'done'}[x.status];
+  return `<button class="card ${cls}" data-open="${x.id}">
+    <div class="row spread"><span class="m">${esc(x.machine)}</span>${tag(x)}</div>
+    <div style="margin:6px 0">${esc(x.text)}</div>
+    <div class="row small" style="margin-bottom:6px">${typeTag(x)}${(x.areas||[]).map(a=>`<span class="tag">${a}</span>`).join('')}</div>
+    <div class="row small muted">
+      ${isDown(x) ? `<span class="tag red">${x.pm?'Stopped for service':x.improvement?'Stopped for improvement':'Machine stopped'} · ${ago(x.stoppedAt||x.created).replace(' ago','')}</span>${blockTag(x)}` : ''}
+      ${x.due && x.status!=='done' ? `<span class="tag amber">${esc(x.due)}</span>` : ''}
+      ${x.status==='waiting' ? `<span>${waitText(x)}</span>` : ''}
+      <span>${ref(x)} · ${ago(x.created)}</span>
+    </div></button>`;
+}
+function column(title, list, empty){
+  return `<h2>${title} <span class="count">${list.length}</span></h2>` +
+    (list.length ? `<div class="grid">${list.map(card).join('')}</div>` : `<div class="empty">${empty}</div>`);
+}
+function boardLists(){
+  const q = search.toLowerCase();
+  const all = tickets.filter(x => (x.machine+' '+x.text+' '+ref(x)).toLowerCase().includes(q));
+  const down = all.filter(isDown);
+  const rest = all.filter(x => !isDown(x));
+  return column('Machines stopped now', down, 'All machines are running.') +
+    column('To do', rest.filter(x => x.status==='open' || x.status==='progress'), 'Nothing waiting for you.') +
+    column('Waiting for part or vendor', rest.filter(x => x.status==='waiting'), 'Nothing is waiting.') +
+    column('Done, waiting for approval', rest.filter(x => x.status==='done' && !x.approved), 'Nothing to approve.') +
+    column('Approved this week', rest.filter(x => x.status==='done' && x.approved), 'No approved jobs yet.');
+}
+function board(){
+  return `<div class="row spread"><h1>Board</h1>
+    <button class="btn primary big" data-act="report">+ Report a problem</button></div>
+    <div style="margin-top:12px"><input id="search" placeholder="Search machine, problem or ticket number" value="${esc(search)}"></div>
+    <div id="lists">${boardLists()}</div>`;
+}
+
+/* ---------- 2. ticket ---------- */
+function ticket(){
+  const x = find();
+  const order = ['open','progress','done'], at = x.status==='waiting' ? 1 : order.indexOf(x.status);
+  const names = ['Open', x.status==='waiting' ? 'Waiting' : 'In progress', 'Done'];
+  const steps = names.map((n,i)=>`<div class="${i===at?'on':i<at?'past':''}">${n}</div>`).join('');
+  const allTicked = !x.checks || x.checks.every(c=>c[1]);
+  let buttons = '';
+  if (x.status==='open') buttons = `<button class="btn primary big" data-act="start">▶ Start work</button>`;
+  if (x.status==='progress') buttons = `<button class="btn good big" data-act="done" ${allTicked?'':'disabled'}>✓ Done</button>
+     <button class="btn big" data-act="part">Need a new part</button><button class="btn big" data-act="vendor">Need repair / outside service</button>`;
+  if (x.status==='waiting') buttons = `<button class="btn primary big" data-act="resume">Resume work</button><button class="btn big" data-act="part">Need more parts</button><button class="btn big" data-act="vendor">Need repair / outside service</button>`;
+  if (!canWork()) buttons = '';
+  if (x.status==='done') buttons = x.approved ? '' : canApprove() ? `<button class="btn good big" data-act="approve">✓ Approve</button><button class="btn big" data-act="reopen">Still not fixed</button>` : '<span class="muted">Waiting for production or a manager to approve.</span>';
+  else if (!canWork()) buttons = '<span class="muted">Maintenance or a manager does the work on this ticket.</span>';
+  return `<div class="row spread" style="margin-bottom:10px"><button class="btn" data-go="board">← Board</button>
+      <span class="muted">${ref(x)}</span></div>
+    <div class="panel">
+      <div class="row spread"><h1>${esc(x.machine)}</h1>${isDown(x)?'<span class="tag red">Machine stopped</span>':'<span class="tag green">Machine running</span>'}</div>
+      <p style="font-size:17px">${esc(x.text)}</p>
+      <div class="muted small">${x.owner?'With: '+esc(x.owner):'Not started yet'} · reported ${ago(x.created)}${x.due?' · '+esc(x.due):''}${x.hours?' · planned '+x.hours+' h':''}</div>
+      <div class="steps">${steps}</div>
+      <div class="row small" style="margin-bottom:10px">${typeTag(x)}${x.status==='waiting'?`<span class="tag amber">${waitText(x)}</span>`:''}${blockTag(x)}${x.by?`<span class="tag">Done by: ${x.by.join(' + ')}</span>`:''}</div>
+      ${x.work && x.status==='done'?`<p><b>What was done:</b> ${esc(x.work)}</p>`:''}
+      <div class="actions">${buttons}</div>
+      ${x.approvedBy?`<p class="small muted">Approved by ${x.approvedBy}</p>`:''}
+      ${x.status==='progress' && !allTicked?'<p class="small muted">Tick every check below to enable Done.</p>':''}
+    </div>
+    <div class="panel"><b>Problem area</b> <span class="muted small">tap all that apply</span>
+      <div class="chips" style="margin-top:10px">${AREAS.map(a=>`<button class="${(x.areas||[]).includes(a)?'on':''}" data-area="${a}">${a}</button>`).join('')}</div></div>
+    ${(x.requests||[]).length?`<div class="panel"><b>Parts and outside work</b>${x.requests.map((r,i)=>`<div class="ir">
+      <div class="row spread"><button class="link" data-ir="${i}">${r.no}</button><span class="tag ${r.received?'green':'amber'}">${stagesOf(r)[stageOf(r)]}</span></div>
+      <div style="margin-top:4px"><span class="tag ${r.kind==='Part'?'blue':'amber'}">${r.kind==='Part'?'New part':'Service'}</span> ${esc(r.text)}${r.kind==='Part'?' × '+esc(r.qty)+' '+esc(r.uom):''}</div>
+      <div class="small muted" style="margin-top:4px">${r.partNo?'Part no. '+esc(r.partNo)+' · ':''}${r.need?'Needed by '+esc(r.need):''}${r.photo?' · photo attached':''}</div>
+      <div class="stages">${stagesOf(r).map((n,k)=>`<div class="${k<=stageOf(r)?'past':''}">${n}</div>`).join('')}</div>
+      <div class="row spread small muted" style="margin-top:8px"><span>${r.po?`${r.po} · ${esc(r.supplier)}`:r.vendor?'Vendor: '+esc(r.vendor):'No PO yet'}</span>
+      ${r.received?'':`<button class="btn small" data-recv="${i}">Demo: mark ${r.kind==='Part'?'received':'returned'}</button>`}</div></div>`).join('')}
+      <p class="small muted">Tap a request number to see what Supply Chain sees. Status comes from Supply Chain; maintenance does not type it.</p></div>`:''}
+    ${x.checks?`<div class="panel"><b>Checklist</b>${x.checks.map((c,i)=>
+      `<label class="check"><input type="checkbox" data-check="${i}" ${c[1]?'checked':''} ${x.status==='progress'?'':'disabled'}> ${esc(c[0])}</label>`).join('')}
+      ${x.status==='open'?'<p class="small muted">Press Start work to tick items.</p>':''}</div>`:''}
+    <div class="panel"><b>History</b>
+      <ul class="log" style="margin-top:10px">${x.log.slice().reverse().map(l=>`<li>${esc(l[0])}<div class="small muted">${ago(l[1])}</div></li>`).join('')}</ul>
+      <div class="row" style="flex-wrap:nowrap"><input id="comment" placeholder="Add a note"><button class="btn" data-act="comment">Add</button></div>
+    </div>`;
+}
+
+/* ---------- 3. reports ---------- */
+const DATA = {
+  7:  {kpi:['14 h','4','2.1 h','80%'], mc:[['SM 74',6],['GTO 2C',4],['GTO 1A',3],['GTO 2A',1]], why:[['Repairing',7],['Waiting to start',4],['Waiting for part',3],['Waiting for vendor',0]], rep:[['SM 74','Mechanical',2]]},
+  30: {kpi:['62 h','17','2.8 h','86%'], mc:[['SM 74',24],['GTO 2C',16],['GTO 2A',11],['GTO 1A',8],['GTO 2B',3]], why:[['Repairing',27],['Waiting for part',19],['Waiting to start',11],['Waiting for vendor',5]], rep:[['SM 74','Mechanical',6],['GTO 2C','Electrical',3],['GTO 2A','Mechanical',2]]},
+  90: {kpi:['205 h','51','3.4 h','78%'], mc:[['SM 74',77],['GTO 2C',52],['GTO 2A',34],['GTO 1A',27],['GTO 2B',15]], why:[['Repairing',81],['Waiting for part',72],['Waiting to start',34],['Waiting for vendor',18]], rep:[['SM 74','Mechanical',15],['GTO 2C','Electrical',9],['GTO 2A','Mechanical',7]]},
+};
+const bars = (list, unit=' h') => { const max = Math.max(...list.map(r=>r[1]),1);
+  return list.map(r=>`<div class="bar"><span>${r[0]}</span><span><i style="width:${r[1]/max*100}%"></i></span><b>${r[1]}${unit}</b></div>`).join(''); };
+function reports(){
+  const d = DATA[period];
+  const names = ['Machine downtime','Breakdowns','Average repair time','Preventive jobs done on time'];
+  return `<div class="row spread"><h1>Reports</h1><div class="chips">${[7,30,90].map(p=>
+      `<button class="${p===period?'on':''}" data-period="${p}">Last ${p} days</button>`).join('')}</div></div>
+    <div class="kpis">${d.kpi.map((v,i)=>`<div class="kpi"><div class="muted small">${names[i]}</div><div class="v">${v}</div></div>`).join('')}</div>
+    <h2>Which machines lost the most time?</h2><div class="panel">${bars(d.mc)}</div>
+    <h2>Why was time lost?</h2><div class="panel">${bars(d.why)}</div>
+    <h2>What type of work?</h2><div class="panel">${bars(WORK[period].type,' jobs')}</div>
+    <h2>Who did the work?</h2><div class="panel">${bars(WORK[period].by,' jobs')}</div>
+    <h2>Faults that keep coming back</h2><div class="panel"><table><tr><th>Machine</th><th>Fault</th><th>Times</th></tr>
+      ${d.rep.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table></div>`;
+}
+
+const WORK = {
+  7:  {type:[['Breakdown',4],['Corrective',3],['Preventive',5],['Improvement',0]], by:[['In-house',10],['Outside',1],['Both',1]]},
+  30: {type:[['Breakdown',17],['Corrective',10],['Preventive',22],['Improvement',2]], by:[['In-house',42],['Outside',4],['Both',5]]},
+  90: {type:[['Breakdown',51],['Corrective',32],['Preventive',64],['Improvement',6]], by:[['In-house',128],['Outside',11],['Both',14]]},
+};
+
+/* ---------- 4. preventive plans ---------- */
+const openJob = p => tickets.find(x => x.plan===p.id && x.status!=='done');
+function plansView(){
+  return `<div class="row spread"><h1>Preventive maintenance</h1>${canWork()?'<button class="btn primary big" data-act="plan">+ Add a machine</button>':''}</div>
+    <p class="muted">Each plan keeps only one open job. If it is late it shows overdue; jobs never pile up. Production planning loses only the service hours on the due date, and the whole time while the machine is stopped.</p>
+    <div class="grid">${plans.map(p=>{ const j=openJob(p); return `<div class="card" style="cursor:default">
+      <div class="row spread"><span class="m">${esc(p.machine)}</span><span class="tag ${p.next.startsWith('Overdue')?'amber':'green'}">${esc(p.next)}</span></div>
+      <div style="margin:6px 0">${esc(p.name)}</div>
+      <div class="small muted">${esc(p.every)} · <b>${p.hours} hours</b> · ${p.checks.length} checks</div>
+      <div style="margin-top:10px">${j?`<button class="btn" data-open="${j.id}">Open job ${ref(j)}</button>`:canWork()?`<button class="btn" data-job="${p.id}">Give machine for service now</button>`:''}</div></div>`; }).join('')}</div>`;
+}
+
+/* ---------- 5. requests ---------- */
+const allRequests = () => direct.map(r=>({r, x:null})).concat(tickets.flatMap(x=>(x.requests||[]).map(r=>({r, x})))).sort((a,b)=>b.r.no.slice(-4).localeCompare(a.r.no.slice(-4)));
+function requestsView(){
+  return `<h1>Parts and service requests</h1>
+    <div class="panel" style="margin-top:12px;${role==='Production'?'display:none':''}"><b>New request</b><p class="muted small">For anything not tied to a fault, such as stock items, consumables or a service. A ticket is optional. Maintenance parts and services are raised only from Maintenance, not from Supply Chain.</p>
+      <div class="actions"><button class="btn primary big" data-act="part">Need a new part</button><button class="btn big" data-act="vendor">Need repair / outside service</button></div></div>
+    <div class="panel scroll"><table><tr><th>Request</th><th>Item</th><th>Machine</th><th>Ticket</th><th>Status</th></tr>
+      ${allRequests().map((e,i)=>`<tr><td><button class="link" data-req="${i}">${e.r.no}</button></td><td>${esc(e.r.text)}</td><td>${esc(e.x?e.x.machine:(e.r.machine||'General'))}</td><td>${e.x?(role==='Requests only'?ref(e.x):`<button class="link" data-open="${e.x.id}">${ref(e.x)}</button>`):'—'}</td><td><span class="tag ${e.r.received?'green':'amber'}">${stagesOf(e.r)[stageOf(e.r)]}</span></td></tr>`).join('')}</table></div>`;
+}
+const directFields = () => screen!=='requests' ? '' : `<label>Machine <span class="muted small">optional</span></label><select id="f-rm"><option value="">General (no machine)</option>${opts(MACHINES)}</select>
+  <label>Link to a ticket <span class="muted small">optional</span></label><select id="f-rt"><option value="">No ticket</option>${tickets.filter(t=>t.status!=='done').map(t=>`<option value="${t.id}">${ref(t)} · ${esc(t.machine)}</option>`).join('')}</select>
+  <label>Purpose</label><input id="f-why" placeholder="Why is it needed?">`;
+
+/* ---------- popup forms ---------- */
+const opts = list => list.map(v=>`<option>${v}</option>`).join('');
+const buttonsRow = ok => `<div class="row" style="margin-top:18px"><button class="btn primary big" data-act="${ok}">${{submit:'Send to maintenance',finish:'Finish job',sendwait:'Send request',saveplan:'Save plan',begin:'Start service'}[ok]}</button><button class="btn" data-act="close">Cancel</button></div>`;
+const partRow = () => `<div class="partrow"><input class="p-what" placeholder="Part name"><input class="p-qty" type="number" min="1" value="1" aria-label="Quantity"><select class="p-uom" aria-label="Unit"><option>Pcs</option><option>Set</option><option>Mtr</option><option>Ltr</option><option>Kg</option></select><input class="p-no full" placeholder="Part number (if known)"><label class="full" style="margin:0">Photo <span class="muted small">optional</span><input class="p-photo" type="file" accept="image/*"></label></div>`;
+const choice = (id, a, b) => `<div class="choice" id="${id}"><button type="button" data-v="yes">${a}</button><button type="button" data-v="no">${b}</button></div>`;
+const FORMS = {
+  report: () => `<h1>Report a problem</h1>
+    <label>1. Machine</label><select id="f-machine"><option value="">Choose… (filled in by QR scan)</option>${opts(MACHINES)}</select>
+    <label style="font-weight:400"><input type="checkbox" id="f-improve" style="width:auto"> This is an improvement (upgrade or modification), not a fault</label>
+    <label>2. Has the machine stopped?</label>${choice('f-stopped','Yes, stopped','No, still running')}
+    <label>3. What is wrong?</label><textarea id="f-text" rows="3"></textarea>
+    <label class="muted">Photo (optional)</label><input type="file" accept="image/*">${buttonsRow('submit')}`,
+  done: () => `<h1>Finish job</h1>
+    <label>What did you do?</label><textarea id="f-work" rows="3"></textarea>
+    <label>Is the machine running now?</label>${choice('f-running','Yes, running','No, still stopped')}
+    <label>Who did the work? <span class="muted small">pick one or both</span></label><div class="chips" id="f-by">${['In-house','Outside'].map(c=>`<button type="button" class="${c==='In-house'||(find().requests||[]).some(r=>r.kind==='Outside work')?'on':''}">${c}</button>`).join('')}</div>
+    ${buttonsRow('finish')}`,
+  part: () => `<h1>Need a new part</h1>${directFields()}<label>Needed by</label><input id="f-need" type="date" value="${needDate()}"><label>Parts</label><div id="rows">${partRow()}</div><button type="button" class="btn" data-act="addrow">+ Add another part</button>
+    <p class="small muted">Each part becomes an Item Request in Supply Chain automatically.</p>${buttonsRow('sendwait')}`,
+  vendor: () => `<h1>Need repair / outside service</h1><p class="small muted">For work by an outside company, including repairing an existing part. Nothing new is bought.</p>${directFields()}<label>What needs doing?</label><textarea id="f-what" rows="3"></textarea><label class="muted">Vendor (if known)</label><input id="f-vendor"><label>Needed by</label><input id="f-need" type="date" value="${needDate()}"><label class="muted">Photo (optional)</label><input id="f-photo" type="file" accept="image/*">
+    <p class="small muted">This creates the service request in Supply Chain automatically.</p>${buttonsRow('sendwait')}`,
+  plan: () => `<h1>Add a machine to preventive maintenance</h1><label>Machine</label><select id="p-machine"><option value="">Choose…</option>${opts(MACHINES)}</select>
+    <label>Plan name</label><input id="p-name" placeholder="e.g. Weekly service">
+    <label>How many hours does it take?</label><input id="p-hours" type="number" min="0.5" step="0.5" value="3">
+    <label>Shift</label><select id="p-shift">${opts(['Day shift','Night shift'])}</select>
+    <label>Repeat</label><select id="p-every">${opts(['Every week','Every month','Every 3 months','Every 6 months','Every 500,000 impressions'])}</select>
+    <label>First service date</label><input id="p-date" type="date">
+    <label>Checklist <span class="muted small">one check per line</span></label><textarea id="p-checks" rows="5"></textarea>${buttonsRow('saveplan')}`,
+  begin: () => `<h1>Start ${find().pm?'preventive service':'improvement work'}</h1><label>Is the machine stopped for this work?</label>${choice('f-stop','Yes, stop the machine','No, it keeps running')}
+    <label>If stopped, when will it be back?</label><input id="f-back" type="datetime-local" value="${find().hours?localTime(Date.now()+find().hours*H):''}">
+    <p class="small muted">Production planning is blocked for this machine until then, and stays blocked until you press Done. Stopped time counts as planned downtime, not breakdown.</p>${buttonsRow('begin')}`,
+};
+const isNew = '<span class="new">new</span>';
+function irView(r, x){
+  const part=r.kind==='Part', st=stageOf(r), machine = x ? x.machine : (r.machine || 'General (no machine)');
+  const rows = list => list.map(l=>`<tr><td>${l[0]}</td><td>${l[1]||'—'}</td></tr>`).join('');
+  return `<div class="row spread"><h1>${r.no}</h1><span class="tag ${r.received?'green':'amber'}">${stagesOf(r)[st]}</span></div>
+    <p class="muted" style="margin:4px 0 10px">As it appears in Supply Chain → Item Requests</p>
+    ${x&&isDown(x)?`<p class="tag red">Urgent: ${esc(x.machine)} is stopped ${isNew}</p>`:''}
+    <p style="margin:8px 0">${x?`From maintenance ticket ${role==='Requests only'?ref(x):`<button class="link" data-open="${x.id}">${ref(x)}</button>`}`:'Raised directly, no ticket'} ${isNew}</p>
+    <table>${rows([
+      ['Type', part?'Maintenance Item / Spare Part (MNT)':'Service (SRV)'], ['Department','Maintenance'], ['Raised by','Engineer'],
+      [part?'Item title':'Work to be done', esc(r.text)], ['Machine', esc(machine)],
+      ...(part?[['Quantity', esc(r.qty)+' '+esc(r.uom)], ['Part number', esc(r.partNo||'')]]:[['Suggested vendor '+isNew, esc(r.vendor||'')]]),
+      ['Needed by '+isNew, esc(r.need||'')], ['Description / purpose '+isNew, x ? 'Fault: '+esc(x.text) : esc(r.purpose||'')],
+      ['Photo', r.photo==='sample'?'<span class="muted">[sample photo]</span>':r.photo?`<img class="thumb" src="${r.photo}" alt="Photo of ${esc(r.text)}">`:'']])}</table>
+    <h2>${part?'Procurement timeline':'Service timeline'}</h2>
+    <table>${rows([['SKU',r.sku],['Item code',r.code],['Code opened date',r.codeDate],['Indent / PR no.',r.pr],['PO no.',r.po],[part?'Supplier':'Vendor',esc((part?r.supplier:r.vendor)||'')],
+      ...(part?[['Received qty', r.received?esc(r.qty):'']]:[['Sent out '+isNew,''],['Returned / completed '+isNew, r.received?'Yes':'']])])}</table>
+    <div class="row" style="margin-top:16px"><button class="btn primary" data-act="close">Close</button></div>`;
+}
+let formName = '';
+const localTime = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset()*6e4); return d.toISOString().slice(0,16); };
+const needDate = () => new Date(Date.now() + (screen!=='requests' && isDown(find())?0:7)*24*H).toISOString().slice(0,10);
+const photoOf = input => input && input.files[0] ? URL.createObjectURL(input.files[0]) : '';
+function openForm(name){ formName = name; $('#sheet').classList.remove('wide'); $('#sheet').innerHTML = FORMS[name](); $('#overlay').classList.add('on'); }
+function closeForm(){ $('#overlay').classList.remove('on'); }
+const picked = id => { const b = document.querySelector('#'+id+' .on'); return b ? b.dataset.v : ''; };
+
+function render(){
+  const only = role==='Requests only';
+  if(only) screen='requests';
+  document.querySelectorAll('nav [data-go]').forEach(b=>b.style.display = only && b.dataset.go!=='requests' ? 'none' : '');
+  document.querySelectorAll('nav [data-go]').forEach(b=>b.classList.toggle('on', b.dataset.go===screen));
+  $('#view').innerHTML = {board, ticket, reports, plans:plansView, requests:requestsView}[screen]();
+}
+
+const ACTIONS = {
+  report: () => openForm('report'), done: () => openForm('done'), part: () => openForm('part'), vendor: () => openForm('vendor'),
+  close: closeForm,
+  start: () => { const x=find(); if(isPlanned(x)) return openForm('begin'), false; x.status='progress'; x.owner='Engineer'; note(x,'Work started by Engineer'); },
+  resume: () => { const x=find(); x.status='progress'; note(x,'Part / vendor arrived, work resumed'); },
+  reopen: () => { const x=find(); x.status='open'; x.owner=''; x.by=null; x.back=''; x.approved=false; note(x,'Reopened by '+role+': still not fixed'); },
+  approve: () => { const x=find(); x.approved=true; x.approvedBy=role; note(x,'Repair approved by '+role); say('Approved.'); },
+  comment: () => { const v=$('#comment').value.trim(); if(v) note(find(),'Note: '+v); },
+  submit: () => {
+    const machine=$('#f-machine').value, text=$('#f-text').value.trim(), s=picked('f-stopped');
+    const improvement=$('#f-improve').checked;
+    if(!machine || !text || (!s && !improvement)) return say('Fill in all three: machine, stopped or not, and what is wrong.'), false;
+    const x=t(nextId++, machine, text, 'open', !improvement && s==='yes', 0, {improvement}); tickets.unshift(x); current=x.id; closeForm(); screen='ticket';
+    say('Sent. Maintenance has been notified.');
+  },
+  finish: () => {
+    const x=find(), work=$('#f-work').value.trim(), r=picked('f-running'), by=[...document.querySelectorAll('#f-by .on')].map(b=>b.textContent);
+    if(!by.length) return say('Pick who did the work.'), false;
+    if(!work || !r) return say('Write what you did and say whether the machine is running.'), false;
+    if(r==='no'){ x.stopped=true; note(x,'Work noted, machine still stopped: '+work); say('Ticket stays open because the machine is still stopped.'); }
+    else { x.status='done'; x.approved=false; x.by=by; x.work=work; x.doneAt=Date.now(); note(x,'Done: '+work); say('Job done. Downtime and planning block ended. Waiting for approval.'); }
+    closeForm();
+  },
+  plan: () => openForm('plan'),
+  addrow: () => document.querySelector('#rows').insertAdjacentHTML('beforeend', partRow()),
+  sendwait: () => {
+    const lines = formName==='part'
+      ? [...document.querySelectorAll('.partrow')].map(r=>({kind:'Part', text:r.querySelector('.p-what').value.trim(), qty:r.querySelector('.p-qty').value, uom:r.querySelector('.p-uom').value, partNo:r.querySelector('.p-no').value.trim(), photo:photoOf(r.querySelector('.p-photo')), need:$('#f-need').value})).filter(r=>r.text)
+      : [{kind:'Outside work', text:$('#f-what').value.trim(), qty:1, uom:'Job', vendor:$('#f-vendor').value.trim(), need:$('#f-need').value, photo:photoOf($('#f-photo'))}].filter(r=>$('#f-what').value.trim());
+    if(!lines.length) return say('Say what you need.'), false;
+    if(!$('#f-need').value) return say('Pick the date it is needed by.'), false;
+    lines.forEach(r=>r.no=irNo(r.kind));
+    let x = screen==='requests' ? tickets.find(t=>t.id===+$('#f-rt').value) : find();
+    if(screen==='requests' && !x){ const machine=$('#f-rm').value, purpose=$('#f-why').value.trim(); if(!purpose) return say('Say why it is needed.'), false;
+      lines.forEach(r=>direct.push(Object.assign(r,{machine, purpose}))); closeForm(); say('Request sent to Supply Chain.'); return; }
+    x.requests=(x.requests||[]).concat(lines); if(x.status!=='done') x.status='waiting'; lines.forEach(r=>note(x,'Requested '+r.kind.toLowerCase()+': '+r.text)); closeForm(); say('Request sent to Supply Chain.');
+  },
+  begin: () => {
+    const v=picked('f-stop'); if(!v) return say('Say whether the machine is stopped.'), false;
+    const back=$('#f-back').value; if(v==='yes' && !back) return say('Say when the machine will be back, so planning can be blocked.'), false;
+    const x=find(); x.status='progress'; x.owner='Engineer'; x.stopped=v==='yes'; if(x.stopped){ x.stoppedAt=Date.now(); x.back=back.replace('T',' '); }
+    note(x, x.stopped?'Work started, machine stopped. Planning blocked until '+back.replace('T',' '):'Work started, machine running'); closeForm();
+  },
+  saveplan: () => {
+    const machine=$('#p-machine').value, name=$('#p-name').value.trim(), checks=$('#p-checks').value.split('\n').map(c=>c.trim()).filter(Boolean);
+    if(!machine || !name || !checks.length) return say('Choose a machine, give a name and at least one check.'), false;
+    const d=$('#p-date').value; const hours=+$('#p-hours').value; if(!(hours>0)) return say('Enter how many hours the service takes.'), false;
+    plans.push({id:plans.length+1, machine, name, hours, every:$('#p-every').value, next:d?'Due '+d:'Due today', checks}); closeForm(); say('Machine added to preventive maintenance.');
+  },
+};
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('button'); if(!el) return;
+  if(el.dataset.go){ screen = el.dataset.go; render(); window.scrollTo(0,0); }
+  else if(el.dataset.open){ closeForm(); current = +el.dataset.open; screen='ticket'; render(); window.scrollTo(0,0); }
+  else if(el.dataset.period){ period = +el.dataset.period; render(); }
+  else if(el.dataset.act){ const x = ACTIONS[el.dataset.act](); if(x!==false && !['report','done','part','vendor','close','plan','addrow'].includes(el.dataset.act)) render(); }
+  else if(el.dataset.ir!==undefined){ $('#sheet').innerHTML=irView(find().requests[+el.dataset.ir], find()); $('#sheet').classList.add('wide'); $('#overlay').classList.add('on'); $('#overlay').scrollTop=0; }
+  else if(el.dataset.req!==undefined){ const e=allRequests()[+el.dataset.req]; if(e.x) current=e.x.id; $('#sheet').innerHTML=irView(e.r, e.x); $('#sheet').classList.add('wide'); $('#overlay').classList.add('on'); $('#overlay').scrollTop=0; }
+  else if(el.dataset.area){ const x=find(); x.areas=x.areas||[]; const i=x.areas.indexOf(el.dataset.area); i<0?x.areas.push(el.dataset.area):x.areas.splice(i,1); render(); }
+  else if(el.dataset.recv!==undefined){ const x=find(); x.requests[+el.dataset.recv].received=true; note(x,'Received: '+x.requests[+el.dataset.recv].text); render(); }
+  else if(el.dataset.job){ const p=plans.find(q=>q.id===+el.dataset.job); const x=t(nextId++, p.machine, p.name, 'open', false, 0, {pm:true, plan:p.id, hours:p.hours, due:p.next, checks:p.checks.map(c=>[c,false])}); x.log=[['Preventive job created', Date.now()]]; tickets.unshift(x); current=x.id; screen='ticket'; render(); window.scrollTo(0,0); }
+  else if(el.closest('#f-by')){ el.classList.toggle('on'); }
+  else if(el.closest('.choice')){ [...el.parentNode.children].forEach(c=>c.classList.toggle('on', c===el)); }
+});
+document.addEventListener('input', e => { if(e.target.id==='search'){ search=e.target.value; $('#lists').innerHTML=boardLists(); } });
+document.addEventListener('change', e => { if(e.target.id==='role'){ role=e.target.value; render(); } if(e.target.dataset.check!==undefined){ find().checks[+e.target.dataset.check][1]=e.target.checked; render(); } });
+render();
+</script>
+</body>
+</html>

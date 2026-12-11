@@ -475,6 +475,7 @@ class ItemRequest(models.Model):
     local_import = models.CharField(max_length=10, choices=LOCAL_IMPORT_CHOICES, blank=True, default='')
     part_number = models.CharField(max_length=100, blank=True, default='', verbose_name='Part Number')
     required_quantity = models.DecimalField(max_digits=12, decimal_places=2, default=0, verbose_name='Required Quantity')
+    needed_by = models.DateField(null=True, blank=True, verbose_name='Needed By')
 
     department = models.ForeignKey(ItemRequestDepartment, on_delete=models.PROTECT, related_name='item_requests')
     existing_sku = models.ForeignKey(RawMaterialSku, on_delete=models.SET_NULL, null=True, blank=True, related_name='item_requests')

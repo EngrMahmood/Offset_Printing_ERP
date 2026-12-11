@@ -22,7 +22,7 @@ from datetime import datetime, time, timedelta
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import DowntimePhase, MachineDowntime, MaintenanceRecord
+from .models import DowntimePhase, MachineDowntime
 
 TEAM_MAINTENANCE = 'maintenance'
 TEAM_SUPPLY = 'supply_chain'
@@ -41,10 +41,10 @@ TEAM_ORDER = [TEAM_MAINTENANCE, TEAM_SUPPLY, TEAM_SUPPLIER, TEAM_VENDOR, TEAM_UN
 
 # (step key, label, owning team) for every step shown on the downtime window.
 STEPS = {
-    DowntimePhase.WAIT_RESPONSE: ('Waiting for maintenance to respond', TEAM_MAINTENANCE),
-    DowntimePhase.WAIT_START: ('Diagnosed - waiting to start repair', TEAM_MAINTENANCE),
+    DowntimePhase.WAIT_RESPONSE: ('Waiting for maintenance to start', TEAM_MAINTENANCE),
+    DowntimePhase.WAIT_START: ('Waiting to start repair', TEAM_MAINTENANCE),
     DowntimePhase.REPAIR: ('Repair in progress', TEAM_MAINTENANCE),
-    DowntimePhase.TESTING: ('Testing & verification', TEAM_MAINTENANCE),
+    DowntimePhase.TESTING: ('Testing', TEAM_MAINTENANCE),
     DowntimePhase.WAIT_VENDOR: ('Waiting for outside vendor', TEAM_VENDOR),
     DowntimePhase.UNTRACKED: ('Before step tracking', TEAM_UNTRACKED),
     'PARTS_BEFORE_REQUEST': ('Parts: before the request was raised', TEAM_MAINTENANCE),
@@ -148,7 +148,7 @@ def _clip(start, end, window_start, window_end):
 
 
 def _phases_in_window(window_start, window_end, machine_id=None):
-    qs = DowntimePhase.objects.filter(started_at__lte=window_end).filter(
+    qs = DowntimePhase.objects.filter(started_at__lte=window_end, downtime__archived_at__isnull=True).filter(
         Q(ended_at__isnull=True) | Q(ended_at__gt=window_start)
     ).select_related('downtime__machine', 'record').prefetch_related(
         'record__spare_parts__item_request__procurement',
@@ -295,55 +295,3 @@ def recent_intervals(date_from, date_to, machine_id=None, limit=40):
             'steps': interval_timeline(interval, now),
         })
     return rows
-
-
-def machine_overview(user_is_staff, user):
-    """Machine-wise board: current state, open tickets and all tickets per machine."""
-    from core.models import Machine
-
-    now = timezone.now()
-    tickets = MaintenanceRecord.objects.filter(is_active=True).select_related('machine', 'assigned_to')
-    if not user_is_staff:
-        tickets = tickets.filter(reported_by=user)
-    by_machine = defaultdict(list)
-    for ticket in tickets.order_by('-reported_date', '-id'):
-        by_machine[ticket.machine_id].append(ticket)
-
-    down = {
-        interval.machine_id: interval
-        for interval in MachineDowntime.objects.filter(end_at__isnull=True).prefetch_related('phases')
-    }
-    days_90 = _clip_hours_by_machine(now)
-    rows = []
-    for machine in Machine.objects.filter(is_active=True).order_by('name'):
-        machine_tickets = by_machine.get(machine.pk, [])
-        interval = down.get(machine.pk)
-        current_step = ''
-        if interval:
-            open_phase = next((p for p in interval.phases.all() if p.ended_at is None), None)
-            current_step = open_phase.get_category_display() if open_phase else ''
-        open_tickets = [t for t in machine_tickets if t.status in MaintenanceRecord.OPEN_STATUSES]
-        if not machine_tickets and not interval:
-            continue                                  # keep the board to machines with maintenance activity
-        rows.append({
-            'machine': machine,
-            'stopped': bool(interval),
-            'stopped_since': interval.start_at if interval else None,
-            'stopped_for': fmt_duration((now - interval.start_at).total_seconds()) if interval else '',
-            'current_step': current_step,
-            'open_tickets': open_tickets,
-            'tickets': machine_tickets,
-            'downtime_90d': fmt_duration(days_90.get(machine.pk, 0)),
-        })
-    rows.sort(key=lambda r: (not r['stopped'], -len(r['open_tickets']), r['machine'].name))
-    return rows
-
-
-def _clip_hours_by_machine(now, days=90):
-    window_start = now - timedelta(days=days)
-    seconds = defaultdict(float)
-    for interval in MachineDowntime.objects.filter(
-        Q(end_at__isnull=True) | Q(end_at__gt=window_start), start_at__lte=now,
-    ):
-        seconds[interval.machine_id] += _clip(interval.start_at, interval.end_at or now, window_start, now)
-    return seconds

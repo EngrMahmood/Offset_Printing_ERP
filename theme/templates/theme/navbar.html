@@ -33,6 +33,11 @@
                class="erp-topnav-module {% if app == 'maintenance' %}is-active{% endif %}">
                 Maintenance
             </a>
+            {% elif nav.can_access_maintenance_requests %}
+            <a href="{% url 'maintenance:requests' %}" data-nav-key="maintenance" data-nav-label="Maintenance"
+               class="erp-topnav-module {% if app == 'maintenance' %}is-active{% endif %}">
+                Maintenance
+            </a>
             {% endif %}
             {% if nav.can_access_bom %}
             <a href="{% url 'bom:dashboard' %}" data-nav-key="bom" data-nav-label="BOM"
@@ -377,38 +382,32 @@
 
     {% include 'theme/supply_chain_context_nav.html' %}
 
-    {% elif app == 'maintenance' and nav.can_access_maintenance %}
+    {% elif app == 'maintenance' and nav.can_access_maintenance_requests %}
     <div class="erp-subnav">
+        {% if nav.can_access_maintenance %}
         <a href="{% url 'maintenance:dashboard' %}"
-           class="erp-subnav-link {% if url == 'dashboard' %}is-active{% endif %}">
-            Dashboard
-        </a>
-        <a href="{% url 'maintenance:record_list' %}"
-           class="erp-subnav-link {% if url == 'record_list' %}is-active{% endif %}">
-            Records
+           class="erp-subnav-link {% if url == 'dashboard' or url == 'record_detail' %}is-active{% endif %}">
+            Board
         </a>
         <a href="{% url 'maintenance:complaint_create' %}"
            class="erp-subnav-link {% if url == 'complaint_create' %}is-active{% endif %}">
-            Report a Complaint
+            Report a problem
         </a>
-        <a href="{% url 'maintenance:machine_board' %}"
-           class="erp-subnav-link {% if url == 'machine_board' %}is-active{% endif %}">
-            Machines
+        {% endif %}
+        <a href="{% url 'maintenance:requests' %}"
+           class="erp-subnav-link {% if url == 'requests' %}is-active{% endif %}">
+            Requests
         </a>
-        {% if nav.role == 'admin' or nav.role == 'manager' or nav.role == 'production_manager' or nav.role == 'maintenance_engineer' %}
-        <a href="{% url 'maintenance:downtime_list' %}"
-           class="erp-subnav-link {% if url == 'downtime_list' %}is-active{% endif %}">
-            Downtime
-        </a>
+        {% if nav.can_access_maintenance %}{% if nav.role == 'admin' or nav.role == 'manager' or nav.role == 'maintenance_engineer' or nav.role == 'production_manager' or nav.role == 'production' %}
         <a href="{% url 'maintenance:pm_plan_list' %}"
-           class="erp-subnav-link {% if url == 'pm_plan_list' or url == 'pm_plan_create' %}is-active{% endif %}">
-            PM Plans
+           class="erp-subnav-link {% if url == 'pm_plan_list' or url == 'pm_plan_create' or url == 'pm_plan_edit' %}is-active{% endif %}">
+            Preventive
         </a>
         <a href="{% url 'maintenance:reports' %}"
            class="erp-subnav-link {% if url == 'reports' %}is-active{% endif %}">
             Reports
         </a>
-        {% endif %}
+        {% endif %}{% endif %}
     </div>
 
     {% elif app == 'bom' and nav.can_access_bom %}

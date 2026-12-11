@@ -88,6 +88,11 @@
                             <tr><td><strong>Local / Import</strong></td><td>{{ item_request.get_local_import_display|default:'—' }}</td></tr>
                             <tr><td><strong>Part Number</strong></td><td>{{ item_request.part_number|default:'—' }}</td></tr>
                             <tr><td><strong>Required Quantity</strong></td><td>{{ item_request.required_quantity }}</td></tr>
+                            {% if item_request.needed_by %}<tr><td><strong>Needed By</strong></td><td>{{ item_request.needed_by|date:"d M Y" }}</td></tr>{% endif %}
+                            {% with spare=item_request.maintenance_spare_lines.first job=item_request.maintenance_service_jobs.first %}
+                            {% if spare and not spare.record.archived_at %}<tr><td><strong>Maintenance Ticket</strong></td><td><a href="{% url 'maintenance:record_detail' spare.record_id %}">{{ spare.record.record_no }}</a></td></tr>
+                            {% elif job and not job.record.archived_at %}<tr><td><strong>Maintenance Ticket</strong></td><td><a href="{% url 'maintenance:record_detail' job.record_id %}">{{ job.record.record_no }}</a></td></tr>{% endif %}
+                            {% endwith %}
                             <tr><td><strong>Existing SKU</strong></td><td>{{ item_request.existing_sku|default:'—' }}</td></tr>
                             <tr><td><strong>Estimated Unit Price</strong></td><td>{{ item_request.estimated_unit_price|default:'—' }}</td></tr>
                             <tr><td><strong>Budget / Cost Centre</strong></td><td>{{ item_request.cost_centre|default:'—' }}</td></tr>

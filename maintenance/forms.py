@@ -3,6 +3,8 @@ import os
 from django import forms
 from django.core.exceptions import ValidationError
 
+from .models import MaintenanceAttachment, MaintenanceRecord, PreventiveMaintenancePlan
+
 ALLOWED_ATTACHMENT_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf', '.mp4', '.mov', '.doc', '.docx', '.xls', '.xlsx'}
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
@@ -15,48 +17,9 @@ def validate_attachment(upload):
     if upload.size > MAX_ATTACHMENT_BYTES:
         raise ValidationError('The file is larger than 10 MB.')
 
-from .models import (
-    FaultCategory, MachineDowntime, MaintenanceAttachment, MaintenanceRecord, MaintenanceServiceJob,
-    MaintenanceSparePart, PreventiveMaintenancePlan,
-)
-
-
-class MaintenanceRecordForm(forms.ModelForm):
-    class Meta:
-        model = MaintenanceRecord
-        fields = [
-            'machine', 'reported_date', 'fault_types', 'maintenance_type', 'execution_type', 'priority',
-            'fault_description', 'proposed_solution', 'spare_parts_needed', 'repair_needed', 'repair_details',
-            'assigned_to', 'labour_hours', 'remarks',
-        ]
-        widgets = {
-            'machine': forms.Select(attrs={'class': 'erp-select'}),
-            'reported_date': forms.DateInput(attrs={'class': 'erp-input', 'type': 'date'}),
-            'fault_types': forms.CheckboxSelectMultiple(attrs={'class': 'erp-checkbox-group'}),
-            'maintenance_type': forms.Select(attrs={'class': 'erp-select'}),
-            'execution_type': forms.Select(attrs={'class': 'erp-select'}),
-            'priority': forms.Select(attrs={'class': 'erp-select'}),
-            'fault_description': forms.Textarea(attrs={'class': 'erp-input', 'rows': 3}),
-            'proposed_solution': forms.Textarea(attrs={'class': 'erp-input', 'rows': 2}),
-            'repair_details': forms.Textarea(attrs={'class': 'erp-input', 'rows': 2}),
-            'assigned_to': forms.Select(attrs={'class': 'erp-select'}),
-            'labour_hours': forms.NumberInput(attrs={'class': 'erp-input', 'step': '0.5'}),
-            'remarks': forms.Textarea(attrs={'class': 'erp-input', 'rows': 2}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields['fault_types'].queryset = FaultCategory.objects.filter(is_active=True)
-        self.fields['assigned_to'].required = False
-        self.fields['proposed_solution'].required = False
-        self.fields['repair_details'].required = False
-        self.fields['labour_hours'].required = False
-        self.fields['remarks'].required = False
-
 
 class ComplaintForm(forms.ModelForm):
-    """Minimal shop-floor intake: what machine, what's wrong, is it stopped.
-    Nothing technical — the engineer classifies everything else at triage."""
+    """Shop-floor intake: which machine, what is wrong, has it stopped."""
 
     machine_stopped = forms.ChoiceField(
         label='Has the machine stopped?',
@@ -64,6 +27,7 @@ class ComplaintForm(forms.ModelForm):
         widget=forms.RadioSelect(attrs={'class': 'erp-radio-group'}),
         initial='no',
     )
+    improvement = forms.BooleanField(required=False, label='This is an improvement or modification, not a fault')
     photo = forms.FileField(
         required=False, label='Photo (optional)',
         widget=forms.ClearableFileInput(attrs={'class': 'erp-input', 'accept': 'image/*'}),
@@ -82,97 +46,17 @@ class ComplaintForm(forms.ModelForm):
         }
 
 
-class TriageForm(forms.ModelForm):
-    """The engineer's classification screen: turns a raw complaint into a
-    properly assessed record and moves it from REPORTED to DIAGNOSED."""
-
-    class Meta:
-        model = MaintenanceRecord
-        fields = [
-            'fault_types', 'maintenance_type', 'priority', 'execution_type', 'proposed_solution',
-            'spare_parts_needed', 'repair_needed', 'repair_details', 'assigned_to',
-        ]
-        widgets = {
-            'fault_types': forms.CheckboxSelectMultiple(attrs={'class': 'erp-checkbox-group'}),
-            'maintenance_type': forms.Select(attrs={'class': 'erp-select'}),
-            'priority': forms.Select(attrs={'class': 'erp-select'}),
-            'execution_type': forms.Select(attrs={'class': 'erp-select'}),
-            'proposed_solution': forms.Textarea(attrs={'class': 'erp-input', 'rows': 2}),
-            'repair_details': forms.Textarea(attrs={'class': 'erp-input', 'rows': 2}),
-            'assigned_to': forms.Select(attrs={'class': 'erp-select'}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        from django.contrib.auth import get_user_model
-
-        User = get_user_model()
-        self.fields['fault_types'].queryset = FaultCategory.objects.filter(is_active=True)
-        self.fields['maintenance_type'].required = True
-        self.fields['proposed_solution'].required = False
-        self.fields['repair_details'].required = False
-        self.fields['assigned_to'].required = False
-        self.fields['assigned_to'].queryset = User.objects.filter(
-            is_active=True, profile__role__in=('admin', 'manager', 'production_manager', 'maintenance_engineer'),
-        )
-
-
-class MaintenanceSparePartForm(forms.ModelForm):
-    class Meta:
-        model = MaintenanceSparePart
-        fields = ['description', 'quantity', 'uom', 'existing_sku']
-        widgets = {
-            'description': forms.TextInput(attrs={'class': 'erp-input'}),
-            'quantity': forms.NumberInput(attrs={'class': 'erp-input', 'step': '0.01'}),
-            'uom': forms.TextInput(attrs={'class': 'erp-input'}),
-            'existing_sku': forms.Select(attrs={'class': 'erp-select'}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields['existing_sku'].required = False
-
-
-class MaintenanceServiceJobForm(forms.ModelForm):
-    class Meta:
-        model = MaintenanceServiceJob
-        fields = ['vendor', 'scope', 'sent_out_date', 'returned_date']
-        widgets = {
-            'vendor': forms.TextInput(attrs={'class': 'erp-input'}),
-            'scope': forms.Textarea(attrs={'class': 'erp-input', 'rows': 3}),
-            'sent_out_date': forms.DateInput(attrs={'class': 'erp-input', 'type': 'date'}),
-            'returned_date': forms.DateInput(attrs={'class': 'erp-input', 'type': 'date'}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields['vendor'].required = False
-        self.fields['sent_out_date'].required = False
-        self.fields['returned_date'].required = False
-
-
-class MachineDowntimeForm(forms.ModelForm):
-    class Meta:
-        model = MachineDowntime
-        fields = ['start_at', 'end_at', 'reason']
-        widgets = {
-            'start_at': forms.DateTimeInput(attrs={'class': 'erp-input', 'type': 'datetime-local'}),
-            'end_at': forms.DateTimeInput(attrs={'class': 'erp-input', 'type': 'datetime-local'}),
-            'reason': forms.Select(attrs={'class': 'erp-select'}),
-        }
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields['end_at'].required = False
-
-
 class PreventiveMaintenancePlanForm(forms.ModelForm):
     class Meta:
         model = PreventiveMaintenancePlan
         fields = [
             'machine', 'title', 'interval_type', 'interval_value', 'next_due_at', 'next_due_impressions',
-            'assigned_to', 'instructions', 'checklist', 'is_active',
+            'duration_hours', 'shift', 'assigned_to', 'instructions', 'checklist', 'is_active',
         ]
+        labels = {
+            'interval_value': 'Repeat every (7 = weekly, 30 = monthly)', 'duration_hours': 'Hours needed (0 = whole shift)',
+            'next_due_at': 'Next service date', 'next_due_impressions': 'Next service at impressions',
+        }
         widgets = {
             'machine': forms.Select(attrs={'class': 'erp-select'}),
             'title': forms.TextInput(attrs={'class': 'erp-input'}),
@@ -180,6 +64,8 @@ class PreventiveMaintenancePlanForm(forms.ModelForm):
             'interval_value': forms.NumberInput(attrs={'class': 'erp-input', 'min': 1}),
             'next_due_at': forms.DateInput(attrs={'class': 'erp-input', 'type': 'date'}, format='%Y-%m-%d'),
             'next_due_impressions': forms.NumberInput(attrs={'class': 'erp-input', 'min': 0}),
+            'duration_hours': forms.NumberInput(attrs={'class': 'erp-input', 'min': 0, 'max': 24, 'step': '0.5'}),
+            'shift': forms.Select(attrs={'class': 'erp-select'}),
             'assigned_to': forms.Select(attrs={'class': 'erp-select'}),
             'instructions': forms.Textarea(attrs={'class': 'erp-input', 'rows': 3}),
             'checklist': forms.Textarea(attrs={'class': 'erp-input', 'rows': 6, 'placeholder': 'One check per line'}),
@@ -189,18 +75,21 @@ class PreventiveMaintenancePlanForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         from django.contrib.auth import get_user_model
 
-        from .permissions import STAFF_ROLES
+        from .permissions import WORK_ROLES
 
-        self.fields['next_due_at'].required = False
-        self.fields['next_due_impressions'].required = False
-        self.fields['assigned_to'].required = False
+        for name in ('next_due_at', 'next_due_impressions', 'assigned_to', 'duration_hours', 'shift'):
+            self.fields[name].required = False
         self.fields['assigned_to'].queryset = get_user_model().objects.filter(
-            is_active=True, profile__role__in=STAFF_ROLES,
+            is_active=True, profile__role__in=WORK_ROLES,
         )
         self.fields['interval_value'].min_value = 1
 
     def clean(self):
         cleaned = super().clean()
+        hours = cleaned.get('duration_hours') or 0
+        if not 0 <= hours <= 24:
+            self.add_error('duration_hours', 'Enter hours between 0 and 24.')
+        cleaned['duration_hours'] = hours
         interval_type = cleaned.get('interval_type')
         interval = cleaned.get('interval_value')
         if interval is not None and interval < 1:
@@ -221,6 +110,63 @@ class PreventiveMaintenancePlanForm(forms.ModelForm):
                 # Start counting from the machine's current logged total.
                 cleaned['next_due_impressions'] = machine_impression_total(machine) + interval
             cleaned['next_due_at'] = None
+        return cleaned
+
+
+class MaintenanceRequestForm(forms.Form):
+    """A part or an outside service raised from Maintenance, with or without a ticket."""
+
+    kind = forms.ChoiceField(
+        choices=[('MNT', 'Need a new part'), ('SRV', 'Need repair / outside service')],
+        widget=forms.Select(attrs={'class': 'erp-select'}), label='What do you need?')
+    item = forms.CharField(
+        max_length=200, label='Part, or the work to be done', widget=forms.TextInput(attrs={'class': 'erp-input'}))
+    quantity = forms.DecimalField(
+        required=False, min_value=0, max_digits=10, decimal_places=2,
+        widget=forms.NumberInput(attrs={'class': 'erp-input', 'step': '0.01'}), label='Quantity (parts)')
+    uom = forms.CharField(
+        required=False, max_length=30, initial='Pcs', label='Unit (parts)',
+        widget=forms.TextInput(attrs={'class': 'erp-input'}))
+    part_number = forms.CharField(
+        required=False, max_length=100, label='Part number', widget=forms.TextInput(attrs={'class': 'erp-input'}))
+    vendor = forms.CharField(
+        required=False, max_length=150, label='Suggested vendor (services)',
+        widget=forms.TextInput(attrs={'class': 'erp-input'}))
+    machine = forms.ModelChoiceField(queryset=None, required=False, widget=forms.Select(attrs={'class': 'erp-select'}))
+    ticket = forms.ModelChoiceField(queryset=None, required=False, widget=forms.Select(attrs={'class': 'erp-select'}))
+    needed_by = forms.DateField(
+        required=False, label='Needed by', widget=forms.DateInput(attrs={'class': 'erp-input', 'type': 'date'}))
+    purpose = forms.CharField(
+        required=False, label='Why is it needed?', widget=forms.Textarea(attrs={'class': 'erp-input', 'rows': 2}))
+    photo = forms.FileField(
+        required=False, label='Photo', validators=[validate_attachment],
+        widget=forms.ClearableFileInput(attrs={'class': 'erp-input'}))
+
+    def __init__(self, *args, with_ticket=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        from core.models import Machine
+
+        self.fields['machine'].queryset = Machine.objects.filter(is_active=True).order_by('name')
+        if with_ticket:
+            self.fields['ticket'].queryset = MaintenanceRecord.objects.filter(
+                is_active=True, status__in=MaintenanceRecord.OPEN_STATUSES).order_by('-created_at')
+            self.fields['ticket'].label = 'Ticket (optional)'
+        else:
+            del self.fields['ticket']
+
+    def clean_photo(self):
+        from supply_chain.forms import compress_image_upload
+
+        return compress_image_upload(self.cleaned_data.get('photo'))
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get('kind') == 'MNT':
+            if not cleaned.get('quantity'):
+                self.add_error('quantity', 'Enter a quantity above zero.')
+            cleaned['uom'] = cleaned.get('uom') or 'Pcs'
+        if not cleaned.get('ticket') and not (cleaned.get('purpose') or '').strip():
+            self.add_error('purpose', 'Say why it is needed.')
         return cleaned
 
 

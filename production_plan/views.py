@@ -164,6 +164,12 @@ def _job_remaining(job_id):
     return info
 
 
+def _refuse_blocked_slot(machine, day, shift, settings_obj):
+    lost, reason = engine.slot_losses([machine], [day], settings_obj).get((machine.id, day, shift), (0, ''))
+    if lost >= 1:
+        raise ValueError(f'{machine.name} cannot take work in that shift: {reason}.')
+
+
 def _add_job(plan, user, post):
     """Put a job into a slot of the plan from form data. Raises ValueError with a message the planner can act on."""
     settings_obj = PlanSettings.get()
@@ -180,6 +186,7 @@ def _add_job(plan, user, post):
         raise ValueError(str(exc) if isinstance(exc, ValueError) and str(exc).startswith('That job') else 'Pick the job, machine, shift and quantity.')
     if qty <= 0:
         raise ValueError('Enter how many impressions to plan.')
+    _refuse_blocked_slot(machine, day, shift, settings_obj)
     already = sum(i.qty for i in plan.items.filter(planning_job_id=job_id))
     if qty > max(info['remaining'] - already, 0):
         raise ValueError(f"Only {max(info['remaining'] - already, 0):,} impressions of {info['job'].jc_number} are left to plan.")
@@ -266,6 +273,7 @@ def item_move(request, plan_id, item_id):
         qty = int(request.POST.get('qty') or item.qty)
         if qty <= 0 or qty > item.qty:
             raise ValueError(f'Move between 1 and {item.qty:,} impressions.')
+        _refuse_blocked_slot(machine, day, shift, PlanSettings.get())
         last = plan.items.filter(machine=machine, plan_date=day, shift=shift).order_by('-sequence').first()
         target = dict(plan=plan, lane=item.lane, machine=machine, plan_date=day, shift=shift, sequence=(last.sequence + 1) if last else 1,
                       planning_job=item.planning_job, jc_number=item.jc_number, sku=item.sku, order_date=item.order_date, qty=qty,
@@ -401,7 +409,7 @@ def item_cant_run(request, plan_id, item_id):
             target = None
             for m in others:
                 used = sum(i.qty for i in plan.items.filter(machine=m, plan_date=day, shift=shift))
-                if engine.slot_capacity(day, shift, settings_obj) - used >= it.qty:
+                if engine.available_capacity(m.id, day, shift, settings_obj, engine.slot_losses([m], [day], settings_obj)) - used >= it.qty:
                     target = m
                     break
             if target is None:

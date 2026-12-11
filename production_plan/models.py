@@ -38,6 +38,7 @@ class PlanSettings(models.Model):
     email_to_extra = models.TextField(blank=True, help_text='Extra To addresses, comma or newline separated.')
     email_cc = models.TextField(default='printing@utopia.pk', help_text='CC addresses, comma or newline separated.')
     off_dates = models.TextField(blank=True, help_text='Holidays, one YYYY-MM-DD per line. Sundays are always off.')
+    shift_hours = models.PositiveSmallIntegerField(default=12, help_text='Length of a shift in hours, used to take part of a shift for short maintenance.')
     pm_block_shift = models.CharField(
         max_length=1, choices=[('D', 'Day shift'), ('N', 'Night shift'), ('B', 'Both shifts')], default='D',
         help_text='Which shift a preventive-maintenance day blocks on that machine.',

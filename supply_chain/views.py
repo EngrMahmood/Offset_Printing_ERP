@@ -36,7 +36,7 @@ from .forms import (
     DepartmentQuickForm,
     ExcelUploadForm,
     ItemProcurementTimelineForm,
-    ItemRequestForm,
+    ItemRequestForm, REPAIR_WORDS,
     ItemRequestQuoteForm,
     ItemRequestReviewForm,
     ItemRequestTypeQuickForm,
@@ -1310,6 +1310,13 @@ def item_request_create(request):
                 item_request.save()
                 submit_request(item_request, request.user)
                 messages.success(request, f'Item request "{item_request.item_title}" submitted for manager review.')
+                title = item_request.item_title.lower()
+                if item_request.request_type.code == 'PSRV' and any(word in title for word in REPAIR_WORDS):
+                    messages.warning(
+                        request,
+                        'This looks like machine repair work. Work on a machine or its parts should be raised '
+                        'from Maintenance > Requests.',
+                    )
                 return redirect('supply_chain:item_request_detail', pk=item_request.pk)
     else:
         form = ItemRequestForm()

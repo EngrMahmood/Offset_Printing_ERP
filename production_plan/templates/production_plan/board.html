@@ -138,7 +138,7 @@
                     <td class="m">{{ row.machine.name }}</td>
                     {% for c in row.cells %}
                     <td>
-                        {% if c.blocked %}<span class="pp-tag" style="background:#fee2e2;color:#991b1b">blocked</span>
+                        {% if c.blocked %}<span class="pp-tag" style="background:#fee2e2;color:#991b1b" title="{{ c.reason }}">blocked</span><div class="pp-small">{{ c.reason|truncatechars:48 }}</div>
                         {% else %}
                         <span class="pp-load">{{ c.total|intcomma }}</span> <span class="pp-small">/ {{ c.cap|intcomma }}</span>
                         <div class="pp-bar {% if c.over %}over{% elif c.pct >= 90 %}full{% endif %}"><i style="width:{{ c.pct }}%"></i></div>

@@ -43,7 +43,7 @@ class MaintenanceTestCase(TestCase):
     def login(self, user):
         self.client.force_login(user)
 
-    def make_record(self, machine=None, reporter=None, status='REPORTED', stopped=False, **extra):
+    def make_record(self, machine=None, reporter=None, status='OPEN', stopped=False, **extra):
         from django.utils import timezone
 
         record = MaintenanceRecord.objects.create(

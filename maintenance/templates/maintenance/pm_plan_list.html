@@ -2,9 +2,9 @@
 
 {% block title %}Preventive Maintenance Plans{% endblock %}
 {% block header_title %}Preventive Maintenance Plans{% endblock %}
-{% block header_subtitle %}Which machine needs attention and by when. Tickets are raised automatically when a plan falls due.{% endblock %}
+{% block header_subtitle %}Which machine is due for service, and by when. A job appears on the board when a plan falls due.{% endblock %}
 {% block header_actions %}
-    <a href="{% url 'maintenance:pm_plan_create' %}" class="erp-btn erp-btn-primary">New PM Plan</a>
+    {% if can_work %}<a href="{% url 'maintenance:pm_plan_create' %}" class="erp-btn erp-btn-primary">Add a machine</a>{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -17,6 +17,7 @@
                         <th>Machine</th>
                         <th>Plan</th>
                         <th>Every</th>
+                        <th>Hours</th>
                         <th>Last done</th>
                         <th>Next due</th>
                         <th>State</th>
@@ -30,6 +31,7 @@
                         <td>{{ row.plan.machine }}</td>
                         <td>{{ row.plan.title }}</td>
                         <td>{{ row.plan.interval_value }} {{ row.plan.get_interval_type_display|lower }}</td>
+                        <td>{% if row.plan.duration_hours %}{{ row.plan.duration_hours|floatformat:"-1" }} h{% else %}Whole shift{% endif %}</td>
                         <td>{{ row.plan.last_done_at|default:'—' }}</td>
                         <td>
                             {% if row.plan.interval_type == 'DAYS' %}{{ row.plan.next_due_at|default:'—' }}
@@ -41,21 +43,29 @@
                         </td>
                         <td>{{ row.plan.assigned_to|default:'—' }}</td>
                         <td style="white-space:nowrap;">
+                            {% if row.open_job %}<a href="{% url 'maintenance:record_detail' row.open_job.pk %}" class="erp-btn erp-btn-primary">Open job {{ row.open_job.record_no }}</a>
+                            {% elif can_work and row.plan.is_active %}
+                            <form method="post" action="{% url 'maintenance:pm_plan_service_now' row.plan.pk %}" style="display:inline;">
+                                {% csrf_token %}<button type="submit" class="erp-btn erp-btn-primary">Give for service now</button>
+                            </form>
+                            {% endif %}
+                            {% if can_work %}
                             <a href="{% url 'maintenance:pm_plan_edit' row.plan.pk %}" class="erp-btn erp-btn-secondary">Edit</a>
                             <form method="post" action="{% url 'maintenance:pm_plan_toggle' row.plan.pk %}" style="display:inline;">
                                 {% csrf_token %}
-                                <button type="submit" class="erp-btn erp-btn-secondary">{% if row.plan.is_active %}Disable{% else %}Enable{% endif %}</button>
+                                <button type="submit" class="erp-btn erp-btn-secondary">{% if row.plan.is_active %}Switch off{% else %}Switch on{% endif %}</button>
                             </form>
+                            {% endif %}
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="8">No PM plans configured.</td></tr>
+                    <tr><td colspan="9">No machines in preventive maintenance yet.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
         <p class="erp-help-text" style="margin-top:12px;">
-            Plans are checked automatically every 30 minutes. Each due occurrence raises exactly one ticket, with its own checklist.
+            Plans are checked automatically every 30 minutes. A plan has one open job at a time, and the next date counts from when it was done. Production planning loses the hours needed on the due date.
             Impression plans count impressions from Production entries, so they are only as complete as those entries.
         </p>
     </section>

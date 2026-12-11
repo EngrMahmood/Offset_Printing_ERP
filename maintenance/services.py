@@ -15,7 +15,9 @@ from .models import (
 
 logger = logging.getLogger(__name__)
 
-ENGINEER_ROLES = ('maintenance_engineer', 'production_manager')
+ENGINEER_ROLES = ('maintenance_engineer',)
+APPROVER_ROLES = ('production', 'production_manager', 'manager')
+PLANNER_ROLES = ('planner', 'production_manager', 'manager')
 
 
 def _detail_link(record):
@@ -31,21 +33,6 @@ def notify_complaint_raised(record, actor):
         event_type='maintenance.complaint_raised',
         title=f'New complaint: {record.record_no} — {record.machine}',
         message=f'{actor.username} reported a fault on {record.machine}: {record.fault_description}',
-        link=_detail_link(record),
-        entity_type='maintenancerecord',
-        entity_id=record.pk,
-        actor=actor,
-    )
-
-
-def notify_triaged(record, actor):
-    if not record.reported_by_id:
-        return
-    notify_users(
-        [record.reported_by],
-        event_type='maintenance.triaged',
-        title=f'{record.record_no} picked up by {actor.username}',
-        message=f'Your complaint on {record.machine} is being assessed by maintenance.',
         link=_detail_link(record),
         entity_type='maintenancerecord',
         entity_id=record.pk,
@@ -74,7 +61,7 @@ def generate_record_no(record):
     prefix = f'MNT-{year}-'
     with transaction.atomic():
         last = (
-            MaintenanceRecord.objects.select_for_update()
+            MaintenanceRecord.all_objects.select_for_update()
             .filter(record_no__startswith=prefix)
             .order_by('-record_no')
             .first()
@@ -97,55 +84,69 @@ def log_activity(record, actor, action, from_status='', to_status='', note=''):
     )
 
 
-def raise_spare_part_demand(spare_part, user):
-    from supply_chain.item_request_service import generate_request_no
+def raise_request(*, type_code, user, title, quantity, uom, machine=None, specifications='', description='',
+                  part_number='', needed_by=None, attachment=None, existing_sku=None):
+    """Create a maintenance Item Request and send it into the normal Supply Chain review."""
+    from supply_chain.item_request_service import submit_request
+    from supply_chain.models import ItemRequestType
 
-    record = spare_part.record
+    request_type = ItemRequestType.objects.filter(code=type_code, is_active=True).first()
+    if request_type is None:
+        raise ValueError(f'Supply Chain has no active "{type_code}" request type set up.')
     item_request = ItemRequest.objects.create(
-        request_type=_maintenance_request_type(),
+        request_type=request_type,
         request_date=timezone.now(),
-        item_title=spare_part.description,
-        machine=record.machine,
-        uom=spare_part.uom,
-        specifications=f'Spare part for maintenance record {record.record_no}',
-        required_quantity=spare_part.quantity,
+        item_title=title[:255],
+        machine=machine,
+        uom=uom,
+        specifications=specifications or title,
+        description=description,
+        part_number=(part_number or '')[:100],
+        needed_by=needed_by,
+        attachment=attachment,
+        required_quantity=quantity,
         department=_maintenance_department(),
-        existing_sku=spare_part.existing_sku,
+        existing_sku=existing_sku,
         raised_by=user,
     )
-    generate_request_no(item_request)
+    submit_request(item_request, user)
+    return item_request
+
+
+def _demand_note(record, vendor=''):
+    """What Supply Chain reads about why this is needed."""
+    lines = []
+    if record.machine_stopped and record.status in MaintenanceRecord.OPEN_STATUSES:
+        lines.append('URGENT: machine stopped.')
+    lines.append(f'Maintenance ticket {record.record_no}: {record.fault_description}')
+    if vendor:
+        lines.append(f'Suggested vendor: {vendor}')
+    return '\n'.join(lines)
+
+
+def raise_spare_part_demand(spare_part, user, **extra):
+    record = spare_part.record
+    item_request = raise_request(
+        type_code='MNT', user=user, title=spare_part.description, quantity=spare_part.quantity, uom=spare_part.uom,
+        machine=record.machine, description=_demand_note(record), existing_sku=spare_part.existing_sku, **extra,
+    )
     spare_part.item_request = item_request
     spare_part.save(update_fields=['item_request'])
-    log_activity(record, user, 'Raised spare part demand', note=item_request.request_no)
+    log_activity(record, user, 'Part requested', note=f'{item_request.request_no}: {spare_part.description}')
     return item_request
 
 
-def raise_service_demand(service_job, user):
-    from supply_chain.item_request_service import generate_request_no
-    from supply_chain.models import ItemRequestType
-
+def raise_service_demand(service_job, user, **extra):
     record = service_job.record
-    item_request = ItemRequest.objects.create(
-        request_type=ItemRequestType.objects.filter(code='SRV', is_active=True).first(),
-        request_date=timezone.now(),
-        item_title=f'Outsourced repair — {record.machine}',
-        machine=record.machine,
-        specifications=service_job.scope,
-        required_quantity=1,
-        department=_maintenance_department(),
-        raised_by=user,
+    item_request = raise_request(
+        type_code='SRV', user=user, title=f'Outside repair - {record.machine}: {service_job.scope}', quantity=1,
+        uom='Job', machine=record.machine, specifications=service_job.scope,
+        description=_demand_note(record, service_job.vendor), **extra,
     )
-    generate_request_no(item_request)
     service_job.item_request = item_request
     service_job.save(update_fields=['item_request'])
-    log_activity(record, user, 'Raised service demand', note=item_request.request_no)
+    log_activity(record, user, 'Outside work requested', note=f'{item_request.request_no}: {service_job.scope}')
     return item_request
-
-
-def _maintenance_request_type():
-    from supply_chain.models import ItemRequestType
-
-    return ItemRequestType.objects.filter(code='MNT', is_active=True).first()
 
 
 def _maintenance_department():
@@ -155,14 +156,15 @@ def _maintenance_department():
     return dept
 
 
-STATUS_PHASE = {
-    'REPORTED': DowntimePhase.WAIT_RESPONSE,
-    'DIAGNOSED': DowntimePhase.WAIT_START,
-    'IN_PROGRESS': DowntimePhase.REPAIR,
-    'AWAITING_PARTS': DowntimePhase.WAIT_PARTS,
-    'AWAITING_VENDOR': DowntimePhase.WAIT_VENDOR,
-    'COMPLETED': DowntimePhase.TESTING,
-}
+def phase_for(record):
+    """The downtime step an unfinished ticket is in, or None once it no longer holds the machine up."""
+    if record.status == 'OPEN':
+        return DowntimePhase.WAIT_RESPONSE
+    if record.status == 'IN_PROGRESS':
+        return DowntimePhase.REPAIR
+    if record.status == 'WAITING':
+        return DowntimePhase.WAIT_VENDOR if record.waiting_for == 'VENDOR' else DowntimePhase.WAIT_PARTS
+    return None
 
 
 def sync_downtime_phase(record, now=None):
@@ -173,7 +175,7 @@ def sync_downtime_phase(record, now=None):
     held up by this ticket (verified, closed, cancelled) simply close the open step.
     """
     now = now or timezone.now()
-    category = STATUS_PHASE.get(record.status)
+    category = phase_for(record)
     for interval in record.downtime_intervals.filter(end_at__isnull=True):
         current = interval.phases.filter(ended_at__isnull=True).first()
         if current and category and current.category == category and current.record_id == record.pk:
@@ -236,13 +238,12 @@ def release_downtime(record, actor, reason, handover_only=False, at=None):
             log_activity(record, actor, 'Downtime ended', note=reason)
 
 
-def notify_repair_completed(record, actor):
-    """Ask the engineers to test and verify the finished repair."""
+def notify_approval_needed(record, actor):
     notify_roles(
-        ENGINEER_ROLES,
-        event_type='maintenance.verification_needed',
-        title=f'Verify repair: {record.record_no} — {record.machine}',
-        message=f'{record.record_no} is reported complete. Run the machine test and verify the repair.',
+        APPROVER_ROLES,
+        event_type='maintenance.approval_needed',
+        title=f'Approve: {record.record_no} — {record.machine}',
+        message=f'{record.record_no} is done. Approve it, or press "Still not fixed".',
         link=_detail_link(record),
         entity_type='maintenancerecord',
         entity_id=record.pk,
@@ -250,14 +251,12 @@ def notify_repair_completed(record, actor):
     )
 
 
-def notify_waiting(record, actor):
-    if not record.reported_by_id:
-        return
-    notify_users(
-        [record.reported_by],
-        event_type='maintenance.waiting',
-        title=f'{record.record_no} — {record.get_status_display()}',
-        message=f'The repair on {record.machine} is paused: {record.get_status_display().lower()}.',
+def notify_planning_blocked(record, actor):
+    notify_roles(
+        PLANNER_ROLES,
+        event_type='maintenance.planning_blocked',
+        title=f'{record.machine} is stopped — {record.record_no}',
+        message=f'{record.machine} is blocked in production planning until the job is done. Recalculate the plan to move its work.',
         link=_detail_link(record),
         entity_type='maintenancerecord',
         entity_id=record.pk,
@@ -278,40 +277,6 @@ def notify_assigned(record, actor):
         entity_id=record.pk,
         actor=actor,
     )
-
-
-def open_breakdown_downtime_if_needed(record):
-    """Called at triage once the engineer classifies a record as BREAKDOWN."""
-    if record.maintenance_type != 'BREAKDOWN':
-        return None
-    if not record.machine_stopped:
-        record.machine_stopped = True
-        record.save(update_fields=['machine_stopped'])
-    return open_downtime(record, reason='BREAKDOWN')
-
-
-def submit_for_approval(record, user):
-    MaintenanceApproval.objects.create(record=record, actor=user, action='SUBMIT')
-    log_activity(record, user, 'Submitted for approval', to_status=record.status)
-
-
-def review_record(record, user, action, comment=''):
-    """Manager approves or rejects a PENDING_APPROVAL maintenance record."""
-    if record.status != 'PENDING_APPROVAL':
-        raise ValueError('Only records pending approval can be reviewed.')
-
-    from_status = record.status
-    if action == 'APPROVE':
-        record.status = 'REPORTED'
-    elif action == 'REJECT':
-        record.status = 'REJECTED'
-    else:
-        raise ValueError('Invalid review action.')
-
-    record.save(update_fields=['status'])
-    MaintenanceApproval.objects.create(record=record, actor=user, action=action, comment=comment)
-    log_activity(record, user, f'Record {action.lower()}d', from_status=from_status, to_status=record.status, note=comment)
-    return record
 
 
 def soft_delete_record(record, user, reason=''):
@@ -343,7 +308,7 @@ def machine_impression_total(machine):
 
 def pm_overdue_since(record):
     """Date a still-open PM ticket became due, or None (not a PM ticket / not date based)."""
-    if not record.pm_plan_id or not record.pm_due_key or record.pm_due_key.startswith('imp:'):
+    if not record.pm_plan_id or not record.pm_due_key or record.pm_due_key.startswith(('imp:', 'now:')):
         return None
     try:
         return date.fromisoformat(record.pm_due_key)
@@ -351,17 +316,22 @@ def pm_overdue_since(record):
         return None
 
 
-def _create_pm_record(plan, actor, as_of, due_key, reason):
+def open_pm_record(plan):
+    return MaintenanceRecord.objects.filter(
+        pm_plan=plan, is_active=True, status__in=MaintenanceRecord.OPEN_STATUSES,
+    ).order_by('created_at').first()
+
+
+def create_pm_record(plan, actor, as_of, due_key, reason):
     record = MaintenanceRecord.objects.create(
         machine=plan.machine,
         reported_date=as_of,
         reported_by=actor,
         maintenance_type='PREVENTIVE',
         priority='MEDIUM',
-        fault_description=f'Preventive maintenance due: {plan.title}',
+        fault_description=f'Preventive maintenance: {plan.title}',
         proposed_solution=plan.instructions,
-        # Already fully classified (a scheduled PM job) - straight to DIAGNOSED.
-        status='DIAGNOSED',
+        status='OPEN',
         assigned_to=plan.assigned_to,
         pm_plan=plan,
         pm_due_key=due_key,
@@ -371,25 +341,31 @@ def _create_pm_record(plan, actor, as_of, due_key, reason):
     MaintenanceChecklistItem.objects.bulk_create([
         MaintenanceChecklistItem(record=record, position=index, text=text[:255]) for index, text in enumerate(items)
     ])
-    log_activity(record, actor, 'Auto-generated from PM plan', to_status=record.status, note=f'{plan.title} - {reason}')
+    log_activity(record, actor, 'Preventive job created', to_status=record.status, note=f'{plan.title} - {reason}')
     return record
 
 
-def _advance_days(plan, as_of):
-    """Anchored schedule: step from the due date, never from the moment the job ran."""
-    step = timedelta(days=max(plan.interval_value, 1))
-    next_due = plan.next_due_at
-    while next_due <= as_of:
-        next_due += step
-    return next_due
+def advance_pm_plan(plan, done=True, as_of=None):
+    """The next service counts from when this one was actually done (or dropped)."""
+    as_of = as_of or timezone.localdate()
+    step = max(plan.interval_value, 1)
+    if plan.interval_type == 'DAYS':
+        plan.next_due_at = as_of + timedelta(days=step)
+        fields = ['next_due_at']
+    else:
+        plan.next_due_impressions = machine_impression_total(plan.machine) + step
+        fields = ['next_due_impressions']
+    if done:
+        plan.last_done_at = as_of
+        fields.append('last_done_at')
+    plan.save(update_fields=fields)
 
 
 def generate_due_pm_records(as_of=None, actor=None):
-    """Raise one ticket per due occurrence of every active PM plan. Safe to run repeatedly.
+    """Raise a ticket for every due plan that has no unfinished one. Safe to run repeatedly.
 
     Returns ``{'created': [...], 'skipped': int, 'failed': [(plan, message)]}``.
-    A database constraint on (plan, due occurrence) makes a duplicate impossible
-    even if two runs overlap; one broken plan never stops the others.
+    A late job stays open and shows as overdue; jobs never pile up.
     """
     as_of = as_of or timezone.localdate()
     result = {'created': [], 'skipped': 0, 'failed': []}
@@ -415,15 +391,15 @@ def generate_due_pm_records(as_of=None, actor=None):
 
 
 def _process_plan(plan, actor, as_of):
+    if open_pm_record(plan):
+        return None
     if plan.interval_type == 'DAYS':
         if not plan.next_due_at or plan.next_due_at > as_of:
             return None
         due_key = plan.next_due_at.isoformat()
-        already = MaintenanceRecord.objects.filter(pm_plan=plan, pm_due_key=due_key).exists()
-        record = None if already else _create_pm_record(plan, actor, as_of, due_key, f'due {due_key}')
-        plan.next_due_at = _advance_days(plan, as_of)
-        plan.save(update_fields=['next_due_at'])
-        return record
+        if MaintenanceRecord.all_objects.filter(pm_plan=plan, pm_due_key=due_key).exists():
+            return None
+        return create_pm_record(plan, actor, as_of, due_key, f'due {due_key}')
 
     if plan.interval_type == 'IMPRESSIONS':
         total = machine_impression_total(plan.machine)
@@ -436,15 +412,11 @@ def _process_plan(plan, actor, as_of):
         if total < plan.next_due_impressions:
             return None
         due_key = f'imp:{plan.next_due_impressions}'
-        already = MaintenanceRecord.objects.filter(pm_plan=plan, pm_due_key=due_key).exists()
-        record = None if already else _create_pm_record(
+        if MaintenanceRecord.all_objects.filter(pm_plan=plan, pm_due_key=due_key).exists():
+            return None
+        return create_pm_record(
             plan, actor, as_of, due_key, f'{total:,} impressions run (due at {plan.next_due_impressions:,})',
         )
-        step = max(plan.interval_value, 1)
-        while plan.next_due_impressions <= total:
-            plan.next_due_impressions += step
-        plan.save(update_fields=['next_due_impressions'])
-        return record
     return None
 
 

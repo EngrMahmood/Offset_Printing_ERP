@@ -1,10 +1,10 @@
 {% extends 'theme/base.html' %}
 
-{% block title %}Report a Complaint{% endblock %}
-{% block header_title %}Report a Complaint{% endblock %}
+{% block title %}Report a problem{% endblock %}
+{% block header_title %}Report a problem{% endblock %}
 {% block header_subtitle %}Tell us the machine and what's wrong — maintenance will take it from here.{% endblock %}
 {% block header_actions %}
-    <a href="{% url 'maintenance:record_list' %}" class="erp-btn erp-btn-secondary">Back to List</a>
+    <a href="{% url 'maintenance:dashboard' %}" class="erp-btn erp-btn-secondary">Back to board</a>
 {% endblock %}
 
 {% block content %}
@@ -12,13 +12,13 @@
     {% if duplicate_records %}
     <section class="erp-section-shell" style="max-width:520px;">
         <div class="erp-alert erp-alert-warning">
-            <strong>This machine already has an open complaint:</strong>
+            <strong>This machine already has an open ticket:</strong>
             <ul style="margin:8px 0 0 18px;">
                 {% for dup in duplicate_records %}
                 <li><a href="{% url 'maintenance:record_detail' dup.pk %}">{{ dup.record_no }}</a> — {{ dup.get_status_display }}</li>
                 {% endfor %}
             </ul>
-            <p style="margin-top:8px;">If this is the same issue, consider adding a comment there instead. Still want to report a separate complaint?</p>
+            <p style="margin-top:8px;">If it is the same problem, add a comment there instead. If it is a different problem, send it again.</p>
         </div>
     </section>
     {% endif %}
@@ -42,13 +42,14 @@
                 {{ form.fault_description }}
                 {% if form.fault_description.errors %}<div class="erp-alert erp-alert-danger">{{ form.fault_description.errors|striptags }}</div>{% endif %}
             </div>
+            <label>{{ form.improvement }} {{ form.improvement.label }}</label>
             <div class="erp-input-group">
                 <label class="erp-input-label" for="{{ form.photo.id_for_label }}" style="font-size:1.05rem;">{{ form.photo.label }}</label>
                 {{ form.photo }}
                 {% if form.photo.errors %}<div class="erp-alert erp-alert-danger">{{ form.photo.errors|striptags }}</div>{% endif %}
             </div>
             <div class="erp-actions">
-                <button type="submit" class="erp-btn erp-btn-primary" style="font-size:1.1rem; padding:14px 28px;">{% if duplicate_records %}Submit Anyway{% else %}Report Complaint{% endif %}</button>
+                <button type="submit" class="erp-btn erp-btn-primary" style="font-size:1.1rem; padding:14px 28px;">{% if duplicate_records %}Submit Anyway{% else %}Send to maintenance{% endif %}</button>
             </div>
         </form>
     </section>

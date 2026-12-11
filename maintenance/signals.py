@@ -33,11 +33,11 @@ def notify_parts_received_for(item_request):
     from core.notifications import notify_roles, notify_users
 
     records = MaintenanceRecord.objects.filter(
-        is_active=True, status='AWAITING_PARTS', spare_parts__item_request=item_request,
+        is_active=True, status='WAITING', waiting_for='PARTS', spare_parts__item_request=item_request,
     ).distinct()
     for record in records:
         if record.activity_log.filter(action='Parts received').exists() and not record.activity_log.filter(
-            action='Status changed', to_status='AWAITING_PARTS',
+            action='Status changed', to_status='WAITING',
             created_at__gt=record.activity_log.filter(action='Parts received').latest('created_at').created_at,
         ).exists():
             continue                                        # already told for this wait
@@ -45,7 +45,7 @@ def notify_parts_received_for(item_request):
             continue
         log_activity(record, None, 'Parts received', note='Supply Chain recorded receipt - repair can resume')
         title = f'Parts received: {record.record_no} - {record.machine}'
-        message = 'The spare parts for this ticket have arrived. Resume the repair - the machine is waiting.'
+        message = 'The spare parts for this ticket have arrived. Press Resume on the ticket - the machine is waiting.'
         try:
             if record.assigned_to_id:
                 notify_users([record.assigned_to], event_type='maintenance.parts_received', title=title, message=message,

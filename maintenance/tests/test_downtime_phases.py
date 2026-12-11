@@ -5,11 +5,11 @@ from django.utils import timezone
 
 from maintenance.downtime_analysis import (
     TEAM_MAINTENANCE, TEAM_SUPPLIER, TEAM_SUPPLY, TEAM_VENDOR, build_downtime_analysis, fmt_duration,
-    machine_overview, parts_stage_segments,
+    parts_stage_segments,
 )
 from maintenance.models import DowntimePhase, MachineDowntime, MaintenanceActivityLog, MaintenanceSparePart
 from maintenance.signals import notify_parts_received_for
-from maintenance.workflow import TransitionError, transition_record
+from maintenance import workflow
 from supply_chain.models import ItemProcurementTimeline, ItemRequest, ItemRequestType
 
 from .base import MaintenanceTestCase
@@ -25,47 +25,29 @@ def current_phase(machine):
 
 
 class PhaseTrackingTests(MaintenanceTestCase):
-    def test_stopped_complaint_starts_in_waiting_for_maintenance(self):
+    def finish(self, record):
+        return workflow.mark_done(record, self.engineer, 'replaced', True, ['IN_HOUSE'])
+
+    def test_stopped_report_starts_in_waiting_for_maintenance(self):
         self.make_record(stopped=True)
         self.assertEqual(current_phase(self.machine).category, DowntimePhase.WAIT_RESPONSE)
 
     def test_ticket_journey_is_recorded_step_by_step(self):
-        record = self.make_record(status='DIAGNOSED', stopped=True)
-        record = transition_record(record, 'IN_PROGRESS', self.engineer)
+        record = workflow.start(self.make_record(stopped=True), self.engineer)
         self.assertEqual(current_phase(self.machine).category, DowntimePhase.REPAIR)
-
-        MaintenanceSparePart.objects.create(record=record, description='Feeder belt', quantity=2, uom='pcs')
-        record = transition_record(record, 'AWAITING_PARTS', self.engineer)
+        record = workflow.request_parts(record, self.engineer, [{'description': 'Feeder belt', 'quantity': 2}])
         self.assertEqual(current_phase(self.machine).category, DowntimePhase.WAIT_PARTS)
-
-        record = transition_record(record, 'IN_PROGRESS', self.engineer)
-        self.assertEqual(current_phase(self.machine).category, DowntimePhase.REPAIR)
-
-        record.root_cause, record.repair_action, record.test_result = 'worn', 'replaced', 'PASS'
-        record.save()
-        record = transition_record(record, 'COMPLETED', self.engineer)
-        self.assertEqual(current_phase(self.machine).category, DowntimePhase.TESTING)
-
-        transition_record(record, 'VERIFIED', self.engineer)
+        record = workflow.resume(record, self.engineer)
+        record = workflow.request_service(record, self.engineer, 'Rewind motor')
+        self.assertEqual(current_phase(self.machine).category, DowntimePhase.WAIT_VENDOR)
+        self.finish(workflow.resume(record, self.engineer))
         self.assertIsNone(current_phase(self.machine))
         interval = MachineDowntime.objects.get(machine=self.machine)
-        self.assertIsNotNone(interval.end_at)
         phases = list(interval.phases.all())
-        self.assertTrue(all(p.ended_at for p in phases))
         self.assertEqual(
             [p.category for p in phases],
-            ['WAIT_START', 'REPAIR', 'WAIT_PARTS', 'REPAIR', 'TESTING'],
+            ['WAIT_RESPONSE', 'REPAIR', 'WAIT_PARTS', 'REPAIR', 'WAIT_VENDOR', 'REPAIR'],
         )
-
-    def test_phases_are_contiguous_and_end_with_the_interval(self):
-        record = self.make_record(status='DIAGNOSED', stopped=True)
-        record = transition_record(record, 'IN_PROGRESS', self.engineer)
-        record.root_cause, record.repair_action, record.test_result = 'a', 'b', 'PASS'
-        record.save()
-        record = transition_record(record, 'COMPLETED', self.engineer)
-        transition_record(record, 'VERIFIED', self.engineer)
-        interval = MachineDowntime.objects.get(machine=self.machine)
-        phases = list(interval.phases.all())
         for earlier, later in zip(phases, phases[1:]):
             self.assertEqual(earlier.ended_at, later.started_at)
         self.assertEqual(phases[-1].ended_at, interval.end_at)
@@ -78,47 +60,19 @@ class PhaseTrackingTests(MaintenanceTestCase):
             sync_downtime_phase(record)
         self.assertEqual(DowntimePhase.objects.count(), 1)
 
-    def test_waiting_for_parts_needs_a_part_and_raises_the_request(self):
-        record = self.make_record(status='IN_PROGRESS', stopped=True)
-        with self.assertRaises(TransitionError):
-            transition_record(record, 'AWAITING_PARTS', self.engineer)
-        MaintenanceSparePart.objects.create(record=record, description='Gear', quantity=1, uom='pcs')
-        transition_record(record, 'AWAITING_PARTS', self.engineer)
-        self.assertEqual(ItemRequest.objects.filter(machine=self.machine).count(), 1)
-        self.assertTrue(record.spare_parts.get().item_request_id)
-
-    def test_waiting_for_vendor_needs_a_service_job(self):
-        from maintenance.models import MaintenanceServiceJob
-
-        record = self.make_record(status='IN_PROGRESS', stopped=True)
-        with self.assertRaises(TransitionError):
-            transition_record(record, 'AWAITING_VENDOR', self.engineer)
-        MaintenanceServiceJob.objects.create(record=record, vendor='ACME', scope='Rewind motor')
-        transition_record(record, 'AWAITING_VENDOR', self.engineer)
-        self.assertEqual(current_phase(self.machine).category, DowntimePhase.WAIT_VENDOR)
-
     def test_downtime_handed_to_another_ticket_keeps_counting_in_that_tickets_step(self):
-        first = self.make_record(status='COMPLETED', stopped=True)
+        first = self.make_record(status='IN_PROGRESS', stopped=True)
         second = self.make_record(status='IN_PROGRESS', stopped=True, fault_description='Gripper')
-        first.root_cause, first.repair_action, first.test_result = 'a', 'b', 'PASS'
-        first.save()
-        transition_record(first, 'VERIFIED', self.engineer)
+        self.finish(first)
         phase = current_phase(self.machine)
         self.assertEqual((phase.category, phase.record_id), (DowntimePhase.REPAIR, second.pk))
-
-    def test_reopening_a_stopped_ticket_restarts_downtime(self):
-        record = self.make_record(status='CLOSED', stopped=True)
-        MachineDowntime.objects.all().delete()
-        transition_record(record, 'IN_PROGRESS', self.manager, note='Fault is back')
-        self.assertEqual(self.open_downtimes().count(), 1)
-        self.assertEqual(current_phase(self.machine).category, DowntimePhase.REPAIR)
 
 
 class StageSplitTests(MaintenanceTestCase):
     """Waiting for parts is split by what Supply Chain was doing."""
 
     def build_wait(self, request_date, pr=None, po=None, received=None, phase_start=None, phase_end=None):
-        record = self.make_record(status='AWAITING_PARTS', stopped=True)
+        record = self.make_record(status='WAITING', waiting_for='PARTS', stopped=True)
         from maintenance.services import _maintenance_department
 
         request_type = ItemRequestType.objects.get(code='MNT')
@@ -159,7 +113,7 @@ class StageSplitTests(MaintenanceTestCase):
         self.assertEqual(pieces, {'PARTS_APPROVAL': 3, 'PARTS_DELIVERY': 4})
 
     def test_wait_with_no_linked_request_is_flagged(self):
-        record = self.make_record(status='AWAITING_PARTS', stopped=True)
+        record = self.make_record(status='WAITING', waiting_for='PARTS', stopped=True)
         interval = MachineDowntime.objects.get(record=record)
         phase = DowntimePhase.objects.create(
             downtime=interval, record=record, category=DowntimePhase.WAIT_PARTS,
@@ -177,7 +131,7 @@ class StageSplitTests(MaintenanceTestCase):
             downtime=interval, record=_record, category=DowntimePhase.REPAIR,
             started_at=aware(2026, 3, 10), ended_at=aware(2026, 3, 10, 6),
         )
-        vendor_record = self.make_record(machine=self.other_machine, status='AWAITING_VENDOR', stopped=True)
+        vendor_record = self.make_record(machine=self.other_machine, status='WAITING', waiting_for='VENDOR', stopped=True)
         vendor_interval = MachineDowntime.objects.get(record=vendor_record)
         DowntimePhase.objects.filter(downtime=vendor_interval).delete()
         DowntimePhase.objects.create(
@@ -221,58 +175,29 @@ class StageSplitTests(MaintenanceTestCase):
         self.assertEqual(fmt_duration(12 * 60), '12m')
 
 
-class MachineBoardAndDowntimeScreenTests(MaintenanceTestCase):
-    def test_machine_board_lists_tickets_per_machine_with_current_state(self):
-        stopped = self.make_record(machine=self.machine, stopped=True)
-        self.make_record(machine=self.machine, status='CLOSED', fault_description='Old problem')
-        self.make_record(machine=self.other_machine, status='IN_PROGRESS', fault_description='Lamp')
-        self.client.force_login(self.engineer)
-        response = self.client.get(reverse('maintenance:machine_board'))
-        self.assertEqual(response.status_code, 200)
-        rows = {row['machine'].name: row for row in response.context['rows']}
-        self.assertTrue(rows['SM74-A']['stopped'])
-        self.assertEqual(len(rows['SM74-A']['tickets']), 2)
-        self.assertEqual(len(rows['SM74-A']['open_tickets']), 1)
-        self.assertFalse(rows['GTO-B']['stopped'])
-        self.assertEqual(response.context['rows'][0]['machine'].name, 'SM74-A')       # stopped machines first
-        self.assertContains(response, stopped.record_no)
-
-    def test_operator_sees_machine_status_but_only_their_own_tickets(self):
-        self.make_record(machine=self.machine, reporter=self.operator, stopped=True)
-        theirs = self.make_record(machine=self.machine, reporter=self.operator2, fault_description='Theirs')
-        self.client.force_login(self.operator)
-        response = self.client.get(reverse('maintenance:machine_board'))
-        row = response.context['rows'][0]
-        self.assertTrue(row['stopped'])
-        self.assertEqual(len(row['tickets']), 1)
-        self.assertNotContains(response, theirs.record_no)
-
+class DowntimeScreenTests(MaintenanceTestCase):
     def test_downtime_window_is_staff_only_and_renders_for_engineers(self):
         self.make_record(stopped=True)
         self.client.force_login(self.operator)
         self.assertEqual(self.client.get(reverse('maintenance:downtime_list')).status_code, 403)
         self.client.force_login(self.engineer)
-        response = self.client.get(reverse('maintenance:downtime_list'))
-        self.assertEqual(response.status_code, 200)
+        response = self.client.get(reverse('maintenance:downtime_list'), follow=True)
         self.assertContains(response, 'By process step')
         self.assertContains(response, 'Each stoppage')
+        summary = self.client.get(reverse('maintenance:reports'))
+        self.assertContains(summary, 'Waiting for parts / vendor')
+        self.assertNotContains(summary, 'Each stoppage')
 
     def test_downtime_window_filters_by_machine(self):
         self.make_record(stopped=True)
         self.make_record(machine=self.other_machine, stopped=True)
         self.client.force_login(self.engineer)
-        response = self.client.get(reverse('maintenance:downtime_list'), {'machine': self.other_machine.pk})
+        response = self.client.get(reverse('maintenance:reports'), {'view': 'details', 'machine': self.other_machine.pk})
         self.assertEqual({row['interval'].machine for row in response.context['intervals']}, {self.other_machine})
-
-    def test_ticket_detail_shows_where_the_downtime_went(self):
-        record = self.make_record(stopped=True)
-        self.client.force_login(self.engineer)
-        self.assertContains(self.client.get(reverse('maintenance:record_detail', args=[record.pk])), 'where the time went')
 
     def test_subnav_hides_staff_screens_from_operators(self):
         self.client.force_login(self.operator)
         body = self.client.get(reverse('maintenance:dashboard')).content.decode()
-        self.assertIn(reverse('maintenance:machine_board'), body)
         self.assertNotIn(reverse('maintenance:downtime_list'), body)
         self.assertNotIn(reverse('maintenance:reports'), body)
 
@@ -281,8 +206,7 @@ class PartsReceivedNotificationTests(MaintenanceTestCase):
     def setUp(self):
         super().setUp()
         self.record = self.make_record(status='IN_PROGRESS', stopped=True)
-        MaintenanceSparePart.objects.create(record=self.record, description='Belt', quantity=1, uom='pcs')
-        self.record = transition_record(self.record, 'AWAITING_PARTS', self.engineer)
+        self.record = workflow.request_parts(self.record, self.engineer, [{'description': 'Belt', 'quantity': 1}])
         self.request = self.record.spare_parts.get().item_request
 
     def received_logs(self):
@@ -304,9 +228,8 @@ class PartsReceivedNotificationTests(MaintenanceTestCase):
         procurement, _ = ItemProcurementTimeline.objects.get_or_create(request=self.request)
         procurement.received_date = timezone.localdate()
         procurement.save()
-        record = transition_record(self.record, 'IN_PROGRESS', self.engineer)
-        MaintenanceSparePart.objects.create(record=record, description='Gear', quantity=1, uom='pcs')
-        transition_record(record, 'AWAITING_PARTS', self.engineer)
+        record = workflow.resume(self.record, self.engineer)
+        record = workflow.request_parts(record, self.engineer, [{'description': 'Gear', 'quantity': 1}])
         new_request = record.spare_parts.get(description='Gear').item_request
         # first line still received, second not yet
         notify_parts_received_for(new_request)

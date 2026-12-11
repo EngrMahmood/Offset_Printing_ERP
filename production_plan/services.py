@@ -263,7 +263,7 @@ def plan_grid(plan, settings_obj=None):
     dates = [datetime.date.fromisoformat(d) for d in plan.horizon_dates]
     machines_by_lane = engine.lane_machines(settings_obj)
     all_machines = [m for ms in machines_by_lane.values() for m in ms]
-    blocked = engine.blocked_slots(all_machines, dates, settings_obj)
+    losses = engine.slot_losses(all_machines, dates, settings_obj)
     items = list(plan.items.select_related('machine'))
     by_cell = defaultdict(list)
     for item in items:
@@ -275,10 +275,11 @@ def plan_grid(plan, settings_obj=None):
         for m in machines:
             for d, sh in slots:
                 cell_items = by_cell.get((m.id, d, sh), [])
-                cap = 0 if (m.id, d, sh) in blocked else engine.slot_capacity(d, sh, settings_obj)
+                cap = engine.available_capacity(m.id, d, sh, settings_obj, losses)
                 total = sum(i.qty for i in cell_items)
                 cells[(m.id, d, sh)] = {
-                    'items': cell_items, 'total': total, 'cap': cap, 'blocked': (m.id, d, sh) in blocked,
+                    'items': cell_items, 'total': total, 'cap': cap, 'blocked': cap == 0 and (m.id, d, sh) in losses,
+                    'reason': losses.get((m.id, d, sh), (0, ''))[1],
                     'jobs': len(cell_items), 'pct': min(int(total * 100 / cap), 100) if cap else 0,
                     'over': total > cap,
                     'new': sum(1 for i in cell_items if i.is_new),

@@ -10,17 +10,12 @@ _PRIORITY_BADGES = {
 }
 
 _STATUS_BADGES = {
-    'PENDING_APPROVAL': 'erp-badge-neutral',
-    'REPORTED': 'erp-badge-pending',
-    'DIAGNOSED': 'erp-badge-hold',
-    'AWAITING_PARTS': 'erp-badge-pending',
-    'AWAITING_VENDOR': 'erp-badge-pending',
+    'OPEN': 'erp-badge-pending',
     'IN_PROGRESS': 'erp-badge-hold',
-    'COMPLETED': 'erp-badge-approved',
-    'VERIFIED': 'erp-badge-approved',
-    'CLOSED': 'erp-badge-archived',
+    'WAITING': 'erp-badge-pending',
+    'DONE': 'erp-badge-hold',
+    'APPROVED': 'erp-badge-approved',
     'CANCELLED': 'erp-badge-rejected',
-    'REJECTED': 'erp-badge-rejected',
 }
 
 

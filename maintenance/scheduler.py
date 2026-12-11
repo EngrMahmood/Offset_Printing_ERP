@@ -55,6 +55,7 @@ def run_once():
     from django.contrib.auth import get_user_model
 
     from maintenance.services import generate_due_pm_records, remind_overdue_pm
+    from maintenance.workflow import auto_approve
 
     actor = get_user_model().objects.filter(is_superuser=True).order_by('id').first()
     if actor is None:
@@ -62,6 +63,9 @@ def run_once():
         return None
     result = generate_due_pm_records(actor=actor)
     remind_overdue_pm(actor=actor)
+    approved = auto_approve()
+    if approved:
+        logger.info('Maintenance: %d ticket(s) approved automatically.', len(approved))
     if result['created'] or result['failed']:
         logger.info('PM scheduler: %d created, %d failed.', len(result['created']), len(result['failed']))
     return result

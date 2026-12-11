@@ -3,354 +3,308 @@
 
 {% block title %}{{ record.record_no }}{% endblock %}
 {% block header_title %}{{ record.record_no }} — {{ record.machine }}{% endblock %}
-{% block header_subtitle %}{% if record.maintenance_type %}{{ record.get_maintenance_type_display }} · {% endif %}{{ record.get_priority_display }} priority · {{ record.get_status_display }}{% endblock %}
+{% block header_subtitle %}{{ record.get_maintenance_type_display }} · {{ record.get_status_display }}{% if record.waiting_for %} for {{ record.get_waiting_for_display|lower }}{% endif %}{% endblock %}
 {% block header_actions %}
-    <a href="{% url 'maintenance:record_list' %}" class="erp-btn erp-btn-secondary">Back to List</a>
+    <a href="{% url 'maintenance:dashboard' %}" class="erp-btn erp-btn-secondary">Back to board</a>
 {% endblock %}
+{% block extra_head %}{% include 'maintenance/_style.html' %}{% endblock %}
 
 {% block content %}
 <div class="erp-page-stack">
     <section class="erp-section-shell">
-        <h3>Fault Details</h3>
         <p>
-            <span class="erp-badge {{ record.priority|priority_badge }}">{{ record.get_priority_display }}</span>
             <span class="erp-badge {{ record.status|status_badge }}">{{ record.get_status_display }}</span>
-            {% if record.is_triage_overdue %}<span class="erp-badge erp-badge-rejected">Triage overdue</span>{% endif %}
-            {% if record.is_stale_in_progress %}<span class="erp-badge erp-badge-rejected">Stalled</span>{% endif %}
-            <span style="color:var(--erp-text-muted, #6b7280); font-size:0.9em;">Reported {{ record.created_at|timesince }} ago</span>
-        </p>
-        {% if record.fault_types.all %}<p><strong>Fault types:</strong> {% for ft in record.fault_types.all %}{{ ft.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-        <p><strong>Description:</strong> {{ record.fault_description }}</p>
-        {% if record.proposed_solution %}<p><strong>Proposed solution:</strong> {{ record.proposed_solution }}</p>{% endif %}
-        <p><strong>Execution type:</strong> {{ record.get_execution_type_display }}</p>
-        {% if record.repair_needed %}<p><strong>Repair details:</strong> {{ record.repair_details }}</p>{% endif %}
-        {% if record.assigned_to %}
-        <p>
-            <strong>Assigned to:</strong> {{ record.assigned_to }}
-            {% if can_reassign %}
-            <a href="#reassign" class="erp-btn erp-btn-secondary" style="padding:2px 10px; font-size:0.85em; margin-left:8px;" onclick="document.getElementById('reassign-form').style.display='flex'; return false;">Reassign</a>
+            {% if record.machine_stopped and record.status != 'DONE' and record.status != 'APPROVED' and record.status != 'CANCELLED' %}
+            <span class="erp-badge erp-badge-rejected">Machine stopped</span>
+            {% if record.blocks_planning %}<span class="erp-badge erp-badge-pending">Planning blocked until Done</span>{% endif %}
             {% endif %}
+            <span class="mx-muted">Reported by {{ record.reported_by.get_full_name|default:record.reported_by.username }}, {{ record.created_at|timesince }} ago</span>
         </p>
-        {% elif can_reassign %}
-        <p><strong>Assigned to:</strong> Unassigned
-            <a href="#reassign" class="erp-btn erp-btn-secondary" style="padding:2px 10px; font-size:0.85em; margin-left:8px;" onclick="document.getElementById('reassign-form').style.display='flex'; return false;">Assign</a>
-        </p>
-        {% endif %}
-        {% if record.remarks %}<p><strong>Remarks:</strong> {{ record.remarks }}</p>{% endif %}
-        {% if can_reassign %}
-        <form id="reassign-form" method="post" action="{% url 'maintenance:record_reassign' record.pk %}" style="display:none; gap:8px; align-items:end; margin-top:8px;">
-            {% csrf_token %}
-            <div class="erp-input-group">
-                <label class="erp-input-label">Assign to</label>
-                <select name="assigned_to" class="erp-select">
-                    <option value="">Select engineer...</option>
-                    {% for engineer in engineers %}
-                    <option value="{{ engineer.pk }}" {% if record.assigned_to_id == engineer.pk %}selected{% endif %}>{{ engineer.get_full_name|default:engineer.username }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <button type="submit" class="erp-btn erp-btn-primary">Save</button>
-        </form>
-        {% endif %}
-    </section>
+        <p style="font-size:1.1rem;">{{ record.fault_description }}</p>
+        {% if record.proposed_solution %}<p class="mx-muted">{{ record.proposed_solution|linebreaksbr }}</p>{% endif %}
+        {% if record.expected_back_at %}<p>Expected back: <strong>{{ record.expected_back_at|date:"d M Y H:i" }}</strong></p>{% endif %}
+        {% if record.repair_action %}<p><strong>What was done:</strong> {{ record.repair_action }} <span class="mx-muted">({{ record.get_execution_type_display }}{% if record.labour_hours %}, {{ record.labour_hours }} h{% endif %})</span></p>{% endif %}
+        {% if record.status == 'APPROVED' %}<p class="mx-muted">{% if record.approved_by %}Approved by {{ record.approved_by.get_full_name|default:record.approved_by.username }}{% else %}Approved automatically{% endif %} on {{ record.approved_at|date:"d M Y H:i" }}.</p>{% endif %}
+        <p class="mx-muted">{{ status_help }}{% if record.status == 'DONE' %} It is approved automatically after {{ auto_days }} days.{% endif %}</p>
 
-    {% if needs_triage %}
-        {% if can_work %}
-        <section class="erp-section-shell">
-            <h3>Awaiting Triage</h3>
-            <p>This complaint hasn't been classified yet. Review it and assign fault type, priority, and how it will be handled.</p>
-            <div style="display:flex; gap:16px; align-items:center; flex-wrap:wrap;">
-                <a href="{% url 'maintenance:record_triage' record.pk %}" class="erp-btn erp-btn-primary">Triage This Complaint</a>
-                <form method="post" action="{% url 'maintenance:record_transition' record.pk %}" style="display:flex; gap:8px; align-items:center;">
-                    {% csrf_token %}
-                    <input type="hidden" name="to_status" value="CANCELLED">
-                    <input type="text" name="note" class="erp-input" placeholder="Reason (required)" required>
-                    {% if machine_open_downtime %}
-                    <select name="machine_state" class="erp-select" required>
-                        <option value="">Machine state...</option>
-                        {% for value, label in machine_state_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-                    </select>
-                    {% endif %}
-                    <button type="submit" class="erp-btn erp-btn-secondary" onclick="return confirm('Cancel this complaint? Use this only for duplicates or invalid reports.');">Cancel complaint</button>
+        {% if checklist_items and 'done' in actions and checklist_open %}
+        <p class="erp-alert erp-alert-warning">Tick every item on the checklist below before pressing Done.</p>
+        {% endif %}
+
+        <div class="mx-actions">
+            {% if 'start' in actions %}
+                {% if planned %}
+                <details class="mx-do">
+                    <summary class="erp-btn erp-btn-primary mx-big">Start</summary>
+                    <form method="post" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
+                        {% csrf_token %}<input type="hidden" name="action" value="start">
+                        <div><strong>Will the machine be stopped?</strong><br>
+                            <label class="mx-choice"><input type="radio" name="stopped" value="yes" required> Yes, stop it</label>
+                            <label class="mx-choice"><input type="radio" name="stopped" value="no"> No, it keeps running</label>
+                        </div>
+                        <label>If stopped, when will it be back?<input type="datetime-local" name="expected_back" class="erp-input"></label>
+                        <button type="submit" class="erp-btn erp-btn-primary mx-big">Start work</button>
+                    </form>
+                </details>
+                {% else %}
+                <form method="post" action="{% url 'maintenance:record_action' record.pk %}">
+                    {% csrf_token %}<input type="hidden" name="action" value="start">
+                    <button type="submit" class="erp-btn erp-btn-primary mx-big">Start</button>
                 </form>
-            </div>
-        </section>
-        {% else %}
-        <section class="erp-section-shell">
-            <h3>Status</h3>
-            <p>Current: <strong>{{ record.get_status_display }}</strong> &mdash; a maintenance engineer will review this shortly.</p>
-        </section>
-        {% endif %}
-    {% elif can_work %}
-    <section class="erp-section-shell">
-        <h3>Status</h3>
-        <p>Current: <strong>{{ record.get_status_display }}</strong>{% if status_help %} &mdash; {{ status_help }}{% endif %}</p>
-        {% if record.status != 'CLOSED' and record.status != 'CANCELLED' or next_actions %}
-        <form method="post" action="{% url 'maintenance:record_repair_update' record.pk %}" class="erp-form-grid" style="grid-template-columns:1fr 1fr; gap:12px; margin-bottom:16px;">
-            {% csrf_token %}
-            <div class="erp-input-group">
-                <label class="erp-input-label">Diagnosis / root cause</label>
-                <textarea name="root_cause" rows="2" class="erp-input">{{ record.root_cause }}</textarea>
-            </div>
-            <div class="erp-input-group">
-                <label class="erp-input-label">Repair action performed</label>
-                <textarea name="repair_action" rows="2" class="erp-input">{{ record.repair_action }}</textarea>
-            </div>
-            <div class="erp-input-group">
-                <label class="erp-input-label">Labour hours (actual work, not waiting)</label>
-                <input type="number" name="labour_hours" step="0.25" min="0" class="erp-input" value="{{ record.labour_hours }}">
-            </div>
-            <div class="erp-input-group">
-                <label class="erp-input-label">Machine test result</label>
-                <select name="test_result" class="erp-select">
-                    {% for value, label in test_result_choices %}<option value="{{ value }}" {% if record.test_result == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-                </select>
-            </div>
-            <div><button type="submit" class="erp-btn erp-btn-secondary">Save repair details</button></div>
-        </form>
-        {% endif %}
-        {% if record.verified_at %}<p class="erp-help-text">Verified by {{ record.verified_by.get_full_name|default:record.verified_by.username }} on {{ record.verified_at|date:"d M Y H:i" }}.</p>{% endif %}
-        {% if next_actions %}
-        <form method="post" action="{% url 'maintenance:record_transition' record.pk %}" class="erp-form-grid" id="transition-form" style="grid-template-columns:1fr 2fr; gap:12px; align-items:end;">
-            {% csrf_token %}
-            <div class="erp-input-group">
-                <label class="erp-input-label">Next step</label>
-                <select name="to_status" id="transition-to" class="erp-select">
-                    {% for status, label in next_actions %}
-                    <option value="{{ status }}">{{ label }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="erp-input-group">
-                <label class="erp-input-label">Note / reason (required to cancel, reopen, or resume after a failed test)</label>
-                <input type="text" name="note" class="erp-input">
-            </div>
-            {% if machine_open_downtime %}
-            <div class="erp-input-group" id="machine-state-group" style="display:none; grid-column: 1 / -1;">
-                <label class="erp-input-label">This ticket stopped the machine &mdash; what is its state?</label>
-                <select name="machine_state" class="erp-select">
-                    <option value="">Choose...</option>
-                    {% for value, label in machine_state_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-                </select>
-            </div>
-            {% endif %}
-            <div><button type="submit" class="erp-btn erp-btn-primary">Update ticket</button></div>
-        </form>
-        <script>
-            (function () {
-                var to = document.getElementById('transition-to');
-                var group = document.getElementById('machine-state-group');
-                if (!to || !group) { return; }
-                function sync() { group.style.display = to.value === 'CANCELLED' ? 'block' : 'none'; }
-                to.addEventListener('change', sync);
-                sync();
-            })();
-        </script>
-        {% endif %}
-    </section>
-    {% else %}
-    <section class="erp-section-shell">
-        <h3>Status</h3>
-        <p>Current: <strong>{{ record.get_status_display }}</strong>{% if status_help %} &mdash; {{ status_help }}{% endif %}</p>
-    </section>
-    {% endif %}
-
-    {% if record.pm_plan %}
-    <section class="erp-section-shell">
-        <h3>Preventive Maintenance &mdash; {{ record.pm_plan.title }}</h3>
-        {% if record.pm_plan.instructions %}<p style="white-space:pre-line;">{{ record.pm_plan.instructions }}</p>{% endif %}
-        {% if checklist_items %}
-        <form method="post" action="{% url 'maintenance:record_checklist_update' record.pk %}">
-            {% csrf_token %}
-            <div class="erp-table-wrap erp-table-dense">
-                <table class="erp-table">
-                    <thead><tr><th>Done</th><th>Check</th><th>Finding / action taken</th><th>By</th></tr></thead>
-                    <tbody>
-                        {% for item in checklist_items %}
-                        <tr>
-                            <td><input type="checkbox" name="done_{{ item.pk }}" {% if item.is_done %}checked{% endif %} {% if not can_work %}disabled{% endif %}></td>
-                            <td>{{ item.text }}</td>
-                            <td><input type="text" name="finding_{{ item.pk }}" value="{{ item.finding }}" class="erp-input" {% if not can_work %}disabled{% endif %}></td>
-                            <td>{% if item.done_by %}{{ item.done_by.get_full_name|default:item.done_by.username }}<div class="erp-help-text">{{ item.done_at|date:"d M H:i" }}</div>{% endif %}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% if can_work %}<button type="submit" class="erp-btn erp-btn-secondary" style="margin-top:10px;">Save checklist</button>{% endif %}
-        </form>
-        {% else %}
-        <p class="erp-help-text">This plan has no checklist.</p>
-        {% endif %}
-    </section>
-    {% endif %}
-
-    {% if can_work and record.spare_parts_needed %}
-    <section class="erp-section-shell">
-        <h3>Spare Parts</h3>
-        <div class="erp-table-wrap erp-table-dense">
-            <table class="erp-table">
-                <thead>
-                    <tr><th>Description</th><th>Qty</th><th>UOM</th><th>Item Request</th></tr>
-                </thead>
-                <tbody>
-                    {% for line in spare_parts %}
-                    <tr>
-                        <td>{{ line.description }}</td>
-                        <td>{{ line.quantity }}</td>
-                        <td>{{ line.uom }}</td>
-                        <td>{% if line.item_request %}{{ line.item_request.request_no }} ({{ line.item_request.get_status_display }}){% else %}Not raised{% endif %}</td>
-                    </tr>
-                    {% empty %}
-                    <tr><td colspan="4">No spare part lines.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <form method="post" action="{% url 'maintenance:spare_part_add' record.pk %}" class="erp-form-grid" style="grid-template-columns:2fr 1fr 1fr 2fr auto; gap:12px; align-items:end; margin-top:12px;">
-            {% csrf_token %}
-            {% for field in spare_part_form %}
-            <div class="erp-input-group">
-                <label class="erp-input-label">{{ field.label }}</label>
-                {{ field }}
-            </div>
-            {% endfor %}
-            <button type="submit" class="erp-btn erp-btn-secondary">Add Line</button>
-        </form>
-    </section>
-    {% endif %}
-
-    {% if can_work and record.execution_type == 'OUTSOURCE' %}
-    <section class="erp-section-shell">
-        <h3>Service Jobs (Outsource)</h3>
-        <div class="erp-table-wrap erp-table-dense">
-            <table class="erp-table">
-                <thead>
-                    <tr><th>Vendor</th><th>Scope</th><th>Item Request</th></tr>
-                </thead>
-                <tbody>
-                    {% for job in service_jobs %}
-                    <tr>
-                        <td>{{ job.vendor }}</td>
-                        <td>{{ job.scope }}</td>
-                        <td>{% if job.item_request %}{{ job.item_request.request_no }} ({{ job.item_request.get_status_display }}){% else %}Not raised{% endif %}</td>
-                    </tr>
-                    {% empty %}
-                    <tr><td colspan="3">No service jobs.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <form method="post" action="{% url 'maintenance:service_job_add' record.pk %}" class="erp-form-grid" style="grid-template-columns:1fr 2fr auto; gap:12px; align-items:end; margin-top:12px;">
-            {% csrf_token %}
-            {% for field in service_job_form %}
-                {% if field.name != 'sent_out_date' and field.name != 'returned_date' %}
-                <div class="erp-input-group">
-                    <label class="erp-input-label">{{ field.label }}</label>
-                    {{ field }}
-                </div>
                 {% endif %}
-            {% endfor %}
-            <button type="submit" class="erp-btn erp-btn-secondary">Add Service Job</button>
-        </form>
-    </section>
-    {% endif %}
+            {% endif %}
 
-    {% if can_raise_demand %}
-    <section class="erp-section-shell">
-        <form method="post" action="{% url 'maintenance:raise_demand' record.pk %}">
-            {% csrf_token %}
-            <button type="submit" class="erp-btn erp-btn-primary">Raise Demand (Item Requests) for Pending Lines</button>
-        </form>
-    </section>
-    {% endif %}
+            {% if 'resume' in actions %}
+            <form method="post" action="{% url 'maintenance:record_action' record.pk %}">
+                {% csrf_token %}<input type="hidden" name="action" value="resume">
+                <button type="submit" class="erp-btn erp-btn-primary mx-big">Resume work</button>
+            </form>
+            {% endif %}
 
-    <section class="erp-section-shell">
-        <h3>Downtime &mdash; where the time went</h3>
-        {% for item in downtime_intervals %}
-        <div style="margin-bottom:14px;">
-            <div><strong>{{ item.interval.start_at|date:"d M Y H:i" }}</strong> &rarr; {% if item.interval.end_at %}{{ item.interval.end_at|date:"d M Y H:i" }}{% else %}<span class="erp-badge erp-badge-rejected">machine still stopped</span>{% endif %}
-                {% if item.interval.closed_reason %}<span class="erp-help-text"> &mdash; {{ item.interval.closed_reason }}</span>{% endif %}</div>
-            {% if item.steps %}
-            <div class="erp-table-wrap erp-table-dense">
-                <table class="erp-table">
-                    <thead><tr><th>Step</th><th>Owner</th><th>Time</th></tr></thead>
-                    <tbody>
-                        {% for step in item.steps %}<tr><td>{{ step.label }}</td><td>{{ step.team }}</td><td>{{ step.duration }}</td></tr>{% endfor %}
-                    </tbody>
-                </table>
-            </div>
+            {% if 'done' in actions %}
+            <details class="mx-do">
+                <summary class="erp-btn erp-btn-primary mx-big">✓ Done</summary>
+                <form method="post" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
+                    {% csrf_token %}<input type="hidden" name="action" value="done">
+                    <label>What did you do?<textarea name="what" rows="3" class="erp-input" required>{{ record.repair_action }}</textarea></label>
+                    <div><strong>Is the machine running now?</strong><br>
+                        <label class="mx-choice"><input type="radio" name="running" value="yes" required> Yes</label>
+                        <label class="mx-choice"><input type="radio" name="running" value="no"> No, still stopped</label>
+                    </div>
+                    <div><strong>Who did the work?</strong><br>
+                        <label class="mx-choice"><input type="checkbox" name="done_by" value="IN_HOUSE" checked> In-house</label>
+                        <label class="mx-choice"><input type="checkbox" name="done_by" value="OUTSOURCE" {% if record.repair_needed %}checked{% endif %}> Outside company</label>
+                    </div>
+                    <label>Hours worked (optional)<input type="number" step="0.25" min="0" name="labour_hours" class="erp-input"></label>
+                    <button type="submit" class="erp-btn erp-btn-primary mx-big">Save</button>
+                </form>
+            </details>
+            {% endif %}
+
+            {% if 'part' in actions %}
+            <details class="mx-do">
+                <summary class="erp-btn erp-btn-secondary mx-big">Need a new part</summary>
+                <form method="post" enctype="multipart/form-data" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
+                    {% csrf_token %}<input type="hidden" name="action" value="parts">
+                    <div id="mx-parts">
+                        <div class="mx-part">
+                            <label>Part<input type="text" name="part_description" maxlength="255" class="erp-input" required></label>
+                            <div class="mx-row">
+                                <label>Quantity<input type="number" name="part_quantity" step="0.01" min="0.01" class="erp-input" required></label>
+                                <label>Unit<input type="text" name="part_uom" value="Pcs" maxlength="30" class="erp-input"></label>
+                                <label>Part number<input type="text" name="part_number" maxlength="100" class="erp-input"></label>
+                                <label>Needed by<input type="date" name="part_needed_by" class="erp-input"></label>
+                            </div>
+                            <label>Photo<input type="file" name="part_photo_0" accept="image/*" class="erp-input"></label>
+                        </div>
+                    </div>
+                    <button type="button" class="erp-btn erp-btn-secondary" id="mx-add-part">+ Another part</button>
+                    <button type="submit" class="erp-btn erp-btn-primary mx-big">Send to Supply Chain</button>
+                </form>
+            </details>
+            {% endif %}
+
+            {% if 'service' in actions %}
+            <details class="mx-do">
+                <summary class="erp-btn erp-btn-secondary mx-big">Need repair / outside service</summary>
+                <form method="post" enctype="multipart/form-data" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
+                    {% csrf_token %}<input type="hidden" name="action" value="service">
+                    <label>What needs doing?<textarea name="scope" rows="2" class="erp-input" required></textarea></label>
+                    <div class="mx-row">
+                        <label>Suggested vendor<input type="text" name="vendor" maxlength="150" class="erp-input"></label>
+                        <label>Needed by<input type="date" name="needed_by" class="erp-input"></label>
+                    </div>
+                    <label>Photo<input type="file" name="photo" accept="image/*" class="erp-input"></label>
+                    <button type="submit" class="erp-btn erp-btn-primary mx-big">Send to Supply Chain</button>
+                </form>
+            </details>
+            {% endif %}
+
+            {% if 'approve' in actions %}
+            <form method="post" action="{% url 'maintenance:record_action' record.pk %}">
+                {% csrf_token %}<input type="hidden" name="action" value="approve">
+                <button type="submit" class="erp-btn erp-btn-primary mx-big">✓ Approve</button>
+            </form>
+            {% endif %}
+
+            {% if 'reopen' in actions %}
+            <details class="mx-do">
+                <summary class="erp-btn erp-btn-secondary mx-big">Still not fixed</summary>
+                <form method="post" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
+                    {% csrf_token %}<input type="hidden" name="action" value="reopen">
+                    <label>What is still wrong?<textarea name="note" rows="2" class="erp-input" required></textarea></label>
+                    <div><strong>Is the machine stopped?</strong><br>
+                        <label class="mx-choice"><input type="radio" name="stopped" value="yes" required> Yes</label>
+                        <label class="mx-choice"><input type="radio" name="stopped" value="no"> No</label>
+                    </div>
+                    <button type="submit" class="erp-btn erp-btn-primary mx-big">Reopen ticket</button>
+                </form>
+            </details>
+            {% endif %}
+
+            {% if 'cancel' in actions %}
+            <details class="mx-do">
+                <summary class="erp-btn erp-btn-secondary mx-big">Cancel ticket</summary>
+                <form method="post" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
+                    {% csrf_token %}<input type="hidden" name="action" value="cancel">
+                    <label>Why? (for duplicates or wrong reports)<input type="text" name="note" class="erp-input" required></label>
+                    {% if record.machine_stopped %}
+                    <label>The machine is
+                        <select name="machine_state" class="erp-select" required>
+                            <option value="">Choose...</option>
+                            <option value="restored">Running again</option>
+                            <option value="still_down">Still down - another ticket covers it</option>
+                        </select>
+                    </label>
+                    {% endif %}
+                    <button type="submit" class="erp-btn erp-btn-secondary">Cancel this ticket</button>
+                </form>
+            </details>
             {% endif %}
         </div>
-        {% empty %}
-        <p>No downtime logged &mdash; the machine was not stopped by this ticket.</p>
-        {% endfor %}
     </section>
 
+    {% if checklist_items %}
     <section class="erp-section-shell">
-        <h3>Cost Rollup</h3>
-        <p>Spares: {{ record.spares_cost|floatformat:2 }} · Service: {{ record.service_cost|floatformat:2 }} · Labour ({{ record.labour_hours }}h): {{ record.labour_cost|floatformat:2 }}</p>
-        <p><strong>Total: {{ record.total_cost|floatformat:2 }}</strong></p>
-    </section>
-
-    <section class="erp-section-shell">
-        <h3>Attachments</h3>
-        <div class="erp-table-wrap erp-table-dense">
-            <table class="erp-table">
-                <thead><tr><th>File</th><th>Caption</th><th>Uploaded By</th><th>Uploaded At</th></tr></thead>
-                <tbody>
-                    {% for attachment in attachments %}
-                    <tr>
-                        <td><a href="{{ attachment.file.url }}" target="_blank">{{ attachment.file.name }}</a></td>
-                        <td>{{ attachment.caption }}</td>
-                        <td>{{ attachment.uploaded_by }}</td>
-                        <td>{{ attachment.uploaded_at }}</td>
-                    </tr>
-                    {% empty %}
-                    <tr><td colspan="4">No attachments.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <form method="post" action="{% url 'maintenance:attachment_add' record.pk %}" enctype="multipart/form-data" class="erp-form-grid" style="grid-template-columns:2fr 2fr auto; gap:12px; align-items:end; margin-top:12px;">
-            {% csrf_token %}
-            {% for field in attachment_form %}
-            <div class="erp-input-group">
-                <label class="erp-input-label">{{ field.label }}</label>
-                {{ field }}
+        <h3>Checklist</h3>
+        <form method="post" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
+            {% csrf_token %}<input type="hidden" name="action" value="checklist">
+            {% for item in checklist_items %}
+            <div class="mx-row">
+                <label class="mx-choice"><input type="checkbox" name="done_{{ item.pk }}" {% if item.is_done %}checked{% endif %} {% if not editable %}disabled{% endif %}> {{ item.text }}</label>
+                <input type="text" name="finding_{{ item.pk }}" value="{{ item.finding }}" class="erp-input" placeholder="Note (optional)" {% if not editable %}disabled{% endif %}>
             </div>
             {% endfor %}
-            <button type="submit" class="erp-btn erp-btn-secondary">Upload</button>
+            {% if editable %}<button type="submit" class="erp-btn erp-btn-secondary">Save checklist</button>{% endif %}
         </form>
+    </section>
+    {% endif %}
+
+    {% if request_cards or linkable %}
+    <section class="erp-section-shell">
+        <h3>Parts and outside work</h3>
+        {% for card in request_cards %}
+        <div class="mx-req">
+            <div><a href="{% url 'supply_chain:item_request_detail' card.request.pk %}"><strong>{{ card.request.request_no|default:card.request.pk }}</strong></a>
+                — {{ card.request.item_title }} <span class="mx-muted">× {{ card.request.required_quantity|floatformat:"-2" }} {{ card.request.uom }}</span></div>
+            {% if card.problem %}
+            <p class="erp-alert erp-alert-danger">{{ card.request.get_status_display }} — open the request to see why.</p>
+            {% else %}
+            <div class="mx-steps">{% for step in card.steps %}<span class="mx-step {% if step.done %}on{% endif %}">{{ step.label }}</span>{% endfor %}</div>
+            {% endif %}
+            {% if card.procurement.po_no or card.procurement.supplier %}<div class="mx-muted">{% if card.procurement.po_no %}PO {{ card.procurement.po_no }}{% endif %} {{ card.procurement.supplier }}</div>{% endif %}
+        </div>
+        {% empty %}<p class="mx-muted">No requests yet.</p>{% endfor %}
+        {% if linkable %}
+        <form method="post" action="{% url 'maintenance:record_action' record.pk %}" style="display:flex; gap:8px; flex-wrap:wrap; align-items:end;">
+            {% csrf_token %}<input type="hidden" name="action" value="link">
+            <label>Already requested directly? Link it here
+                <select name="item_request" class="erp-select" required style="max-width:420px;">
+                    <option value="">Choose a request...</option>
+                    {% for r in linkable %}<option value="{{ r.pk }}">{{ r.request_no|default:r.pk }} — {{ r.item_title|truncatechars:50 }}</option>{% endfor %}
+                </select>
+            </label>
+            <button type="submit" class="erp-btn erp-btn-secondary">Link</button>
+        </form>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    {% if editable %}
+    <section class="erp-section-shell">
+        <h3>Details</h3>
+        <form method="post" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
+            {% csrf_token %}<input type="hidden" name="action" value="areas">
+            <div><strong>Problem area</strong> <span class="mx-muted">(one or more)</span><br>
+                {% for area in areas %}<label class="mx-choice"><input type="checkbox" name="areas" value="{{ area.pk }}" {% if area.pk in chosen_areas %}checked{% endif %}> {{ area.name }}</label>{% endfor %}
+            </div>
+            <div><button type="submit" class="erp-btn erp-btn-secondary">Save area</button></div>
+        </form>
+        <div class="mx-actions" style="margin-top:12px;">
+            <form method="post" action="{% url 'maintenance:record_action' record.pk %}" style="display:flex; gap:8px; align-items:end;">
+                {% csrf_token %}<input type="hidden" name="action" value="assign">
+                <label>Assigned to
+                    <select name="assigned_to" class="erp-select">
+                        <option value="">Nobody yet</option>
+                        {% for person in workers %}<option value="{{ person.pk }}" {% if record.assigned_to_id == person.pk %}selected{% endif %}>{{ person.get_full_name|default:person.username }}</option>{% endfor %}
+                    </select>
+                </label>
+                <button type="submit" class="erp-btn erp-btn-secondary">Save</button>
+            </form>
+            {% if is_manager %}
+            <form method="post" action="{% url 'maintenance:record_action' record.pk %}" style="display:flex; gap:8px; align-items:end;">
+                {% csrf_token %}<input type="hidden" name="action" value="priority">
+                <label>Priority
+                    <select name="priority" class="erp-select">
+                        {% for value, label in priority_choices %}<option value="{{ value }}" {% if record.priority == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                </label>
+                <button type="submit" class="erp-btn erp-btn-secondary">Save</button>
+            </form>
+            {% endif %}
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="erp-section-shell">
+        <h3>History</h3>
+        <form method="post" action="{% url 'maintenance:record_action' record.pk %}" style="display:flex; gap:8px; margin-bottom:10px;">
+            {% csrf_token %}<input type="hidden" name="action" value="comment">
+            <input type="text" name="note" class="erp-input" placeholder="Add a comment" required>
+            <button type="submit" class="erp-btn erp-btn-secondary">Add</button>
+        </form>
+        <ul style="margin:0; padding-left:18px;">
+            {% for entry in activity_log %}
+            <li><span class="mx-muted">{{ entry.created_at|date:"d M H:i" }} · {% if entry.actor %}{{ entry.actor.get_full_name|default:entry.actor.username }}{% else %}System{% endif %}</span>
+                — {{ entry.action }}{% if entry.note %}: {{ entry.note }}{% endif %}</li>
+            {% endfor %}
+        </ul>
     </section>
 
     <section class="erp-section-shell">
-        <h3>Activity Log</h3>
-        <div class="erp-table-wrap erp-table-dense">
-            <table class="erp-table">
-                <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Note</th></tr></thead>
-                <tbody>
-                    {% for log in activity_log %}
-                    <tr>
-                        <td>{{ log.created_at }}</td>
-                        <td>{{ log.actor }}</td>
-                        <td>{{ log.action }}{% if log.from_status %} ({{ log.from_status }} → {{ log.to_status }}){% endif %}</td>
-                        <td>{{ log.note }}</td>
-                    </tr>
-                    {% empty %}
-                    <tr><td colspan="4">No activity yet.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        <form method="post" action="{% url 'maintenance:record_comment' record.pk %}" style="display:flex; gap:8px; align-items:end; margin-top:12px;">
-            {% csrf_token %}
-            <div class="erp-input-group" style="flex:1;">
-                <label class="erp-input-label">Add a comment</label>
-                <input type="text" name="note" class="erp-input" placeholder="Post an update without changing status...">
-            </div>
-            <button type="submit" class="erp-btn erp-btn-secondary">Post Comment</button>
+        <h3>Photos and files</h3>
+        {% for a in attachments %}<p><a href="{{ a.file.url }}" target="_blank">{{ a.caption|default:a.file.name }}</a></p>{% empty %}<p class="mx-muted">None yet.</p>{% endfor %}
+        <form method="post" enctype="multipart/form-data" action="{% url 'maintenance:attachment_add' record.pk %}" class="mx-form">
+            {% csrf_token %}{{ attachment_form.file }}{{ attachment_form.caption }}
+            <div><button type="submit" class="erp-btn erp-btn-secondary">Upload</button></div>
         </form>
     </section>
+
+    {% if downtime_intervals %}
+    <section class="erp-section-shell">
+        <details>
+            <summary><strong>Downtime</strong></summary>
+            {% for row in downtime_intervals %}
+            <p>{{ row.interval.start_at|date:"d M Y H:i" }} → {% if row.interval.end_at %}{{ row.interval.end_at|date:"d M Y H:i" }}{% else %}still stopped{% endif %}</p>
+            <ul>{% for step in row.steps %}<li>{{ step.label }}: {{ step.duration }}</li>{% endfor %}</ul>
+            {% endfor %}
+        </details>
+    </section>
+    {% endif %}
+
+    {% if can_delete %}
+    <section class="erp-section-shell">
+        <form method="post" action="{% url 'maintenance:record_action' record.pk %}" onsubmit="return confirm('Delete {{ record.record_no }}?');">
+            {% csrf_token %}<input type="hidden" name="action" value="delete">
+            <button type="submit" class="erp-btn erp-btn-secondary">Delete ticket</button>
+        </form>
+    </section>
+    {% endif %}
 </div>
+
+<script>
+(function () {
+    const add = document.getElementById('mx-add-part');
+    if (!add) return;
+    add.addEventListener('click', function () {
+        const box = document.getElementById('mx-parts');
+        const copy = box.firstElementChild.cloneNode(true);
+        copy.querySelectorAll('input').forEach(function (input) {
+            if (input.name !== 'part_uom') input.value = '';
+            if (input.type === 'file') input.name = 'part_photo_' + box.children.length;
+        });
+        box.appendChild(copy);
+    });
+})();
+</script>
 {% endblock %}

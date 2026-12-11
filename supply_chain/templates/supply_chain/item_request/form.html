@@ -26,6 +26,8 @@
                 </ul>
             </div>
             {% endif %}
+            <p class="erp-input-label">Work on a machine or its parts = <strong>Maintenance</strong>; work for the product or a job = <strong>production</strong>.
+                {% if nav.can_access_maintenance_requests %}<a href="{% url 'maintenance:requests' %}">Raise a maintenance part or service here</a>.{% else %}Maintenance parts and services are raised by the maintenance team.{% endif %}</p>
             <form method="post" enctype="multipart/form-data" class="erp-form-grid" style="grid-template-columns:1fr 1fr; gap:16px; max-width:900px;">
                 {% csrf_token %}
                 {% if duplicates %}

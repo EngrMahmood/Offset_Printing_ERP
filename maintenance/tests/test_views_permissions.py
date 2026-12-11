@@ -3,7 +3,7 @@ from django.urls import reverse
 
 from maintenance.models import MaintenanceAttachment, MaintenanceRecord
 
-from .base import MaintenanceTestCase, User
+from .base import MaintenanceTestCase, make_user, User
 
 
 class ComplaintReportingTests(MaintenanceTestCase):
@@ -16,7 +16,7 @@ class ComplaintReportingTests(MaintenanceTestCase):
         self.login(self.operator)
         self.post_complaint()
         record = MaintenanceRecord.objects.get()
-        self.assertEqual((record.status, record.priority, record.machine_stopped), ('REPORTED', 'MEDIUM', False))
+        self.assertEqual((record.status, record.priority, record.machine_stopped), ('OPEN', 'MEDIUM', False))
         self.assertTrue(record.record_no.startswith('MNT-'))
         self.assertEqual(self.open_downtimes().count(), 0)
 
@@ -61,134 +61,62 @@ class ComplaintReportingTests(MaintenanceTestCase):
 
 
 class AccessControlTests(MaintenanceTestCase):
+    def act(self, user, record, **data):
+        self.client.force_login(user)
+        return self.client.post(reverse('maintenance:record_action', args=[record.pk]), data)
+
     def test_anonymous_is_redirected_to_login(self):
         record = self.make_record()
-        for url in (
-            reverse('maintenance:dashboard'), reverse('maintenance:record_list'),
-            reverse('maintenance:record_detail', args=[record.pk]), reverse('maintenance:reports'),
-        ):
-            with self.subTest(url):
-                response = self.client.get(url)
-                self.assertEqual(response.status_code, 302)
-                self.assertIn('login', response['Location'])
+        for url in (reverse('maintenance:dashboard'), reverse('maintenance:requests'),
+                    reverse('maintenance:record_detail', args=[record.pk])):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302)
+            self.assertIn('login', response.url)
 
     def test_user_without_module_permission_is_denied(self):
         record = self.make_record()
-        self.login(self.outsider)
-        for url in (
-            reverse('maintenance:dashboard'), reverse('maintenance:complaint_create'),
-            reverse('maintenance:record_detail', args=[record.pk]),
-        ):
-            with self.subTest(url):
-                self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.outsider)
+        for name in ('dashboard', 'complaint_create', 'requests', 'reports'):
+            self.assertEqual(self.client.get(reverse(f'maintenance:{name}')).status_code, 403)
+        self.assertEqual(self.act(self.outsider, record, action='start').status_code, 403)
 
-    def test_operator_cannot_triage_reassign_transition_or_edit_repair(self):
-        record = self.make_record(reporter=self.operator, status='DIAGNOSED')
-        self.login(self.operator)
-        targets = [
-            ('maintenance:record_triage', {}), ('maintenance:record_reassign', {'assigned_to': self.engineer.pk}),
-            ('maintenance:record_transition', {'to_status': 'IN_PROGRESS'}),
-            ('maintenance:record_repair_update', {'root_cause': 'x', 'repair_action': 'y', 'test_result': 'PASS'}),
-            ('maintenance:spare_part_add', {'description': 'belt', 'quantity': '1'}),
-            ('maintenance:raise_demand', {}),
-        ]
-        for name, data in targets:
-            with self.subTest(name):
-                self.assertEqual(self.client.post(reverse(name, args=[record.pk]), data).status_code, 403)
+    def test_operator_cannot_work_or_delete_a_ticket(self):
+        record = self.make_record()
+        for action in ('start', 'cancel', 'approve', 'areas', 'assign', 'priority'):
+            self.act(self.operator, record, action=action, note='x')
         record.refresh_from_db()
-        self.assertEqual(record.status, 'DIAGNOSED')
-        self.assertEqual(record.root_cause, '')
+        self.assertEqual((record.status, record.assigned_to), ('OPEN', None))
+        self.assertEqual(self.act(self.operator, record, action='delete').status_code, 403)
 
-    def test_operator_cannot_open_downtime_pm_or_report_screens(self):
-        self.login(self.operator)
-        for name in ('maintenance:downtime_list', 'maintenance:pm_plan_list', 'maintenance:reports'):
-            with self.subTest(name):
-                self.assertEqual(self.client.get(reverse(name)).status_code, 403)
-
-    def test_operator_sees_only_their_own_tickets(self):
-        mine = self.make_record(reporter=self.operator)
-        theirs = self.make_record(reporter=self.operator2, fault_description='Not mine')
-        self.login(self.operator)
-        listing = self.client.get(reverse('maintenance:record_list'))
-        self.assertContains(listing, mine.record_no)
-        self.assertNotContains(listing, theirs.record_no)
-        self.assertEqual(self.client.get(reverse('maintenance:record_detail', args=[mine.pk])).status_code, 200)
-        self.assertEqual(self.client.get(reverse('maintenance:record_detail', args=[theirs.pk])).status_code, 403)
-
-    def test_operator_cannot_comment_or_attach_on_someone_elses_ticket(self):
+    def test_operator_cannot_act_on_someone_elses_ticket(self):
         theirs = self.make_record(reporter=self.operator2)
-        self.login(self.operator)
-        self.assertEqual(self.client.post(reverse('maintenance:record_comment', args=[theirs.pk]), {'note': 'hi'}).status_code, 403)
-        upload = SimpleUploadedFile('a.pdf', b'x', content_type='application/pdf')
-        self.assertEqual(self.client.post(reverse('maintenance:attachment_add', args=[theirs.pk]), {'file': upload}).status_code, 403)
+        self.assertEqual(self.act(self.operator, theirs, action='comment', note='hi').status_code, 403)
+        self.assertEqual(self.client.post(
+            reverse('maintenance:attachment_add', args=[theirs.pk]), {}).status_code, 403)
 
     def test_operator_cannot_export(self):
-        self.login(self.operator)
-        self.assertEqual(self.client.get(reverse('maintenance:record_list') + '?export=xlsx').status_code, 403)
-
-    def test_engineer_can_triage_and_assign(self):
-        record = self.make_record(status='REPORTED')
-        self.login(self.engineer)
-        from maintenance.models import FaultCategory
-
-        category = FaultCategory.objects.create(name='Electrical-test')
-        response = self.client.post(reverse('maintenance:record_triage', args=[record.pk]), {
-            'fault_types': [category.pk], 'maintenance_type': 'CORRECTIVE', 'priority': 'MAJOR',
-            'execution_type': 'IN_HOUSE', 'assigned_to': self.engineer.pk,
-        })
-        self.assertEqual(response.status_code, 302)
-        record.refresh_from_db()
-        self.assertEqual((record.status, record.assigned_to), ('DIAGNOSED', self.engineer))
-
-    def test_engineer_moves_ticket_through_the_view_and_invalid_move_changes_nothing(self):
-        record = self.make_record(status='DIAGNOSED')
-        self.login(self.engineer)
-        url = reverse('maintenance:record_transition', args=[record.pk])
-        self.client.post(url, {'to_status': 'CLOSED'})
-        record.refresh_from_db()
-        self.assertEqual(record.status, 'DIAGNOSED')
-        self.client.post(url, {'to_status': 'IN_PROGRESS'})
-        record.refresh_from_db()
-        self.assertEqual(record.status, 'IN_PROGRESS')
-        self.assertIsNotNone(record.work_start_at)
+        self.client.force_login(self.operator)
+        self.assertEqual(self.client.get(reverse('maintenance:dashboard') + '?export=xlsx').status_code, 403)
 
     def test_get_never_changes_state(self):
-        record = self.make_record(status='DIAGNOSED')
-        self.login(self.engineer)
-        self.client.get(reverse('maintenance:record_transition', args=[record.pk]) + '?to_status=IN_PROGRESS')
-        record.refresh_from_db()
-        self.assertEqual(record.status, 'DIAGNOSED')
-
-    def test_repair_update_validates_input(self):
-        record = self.make_record(status='IN_PROGRESS')
-        self.login(self.engineer)
-        url = reverse('maintenance:record_repair_update', args=[record.pk])
-        self.client.post(url, {'root_cause': 'a', 'repair_action': 'b', 'test_result': 'PASS', 'labour_hours': '-1'})
-        record.refresh_from_db()
-        self.assertEqual(record.root_cause, '')
-        self.client.post(url, {'root_cause': 'a', 'repair_action': 'b', 'test_result': 'PASS', 'labour_hours': '1.5'})
-        record.refresh_from_db()
-        self.assertEqual((record.root_cause, str(record.labour_hours)), ('a', '1.50'))
-
-    def test_only_superuser_can_bulk_delete(self):
         record = self.make_record()
-        self.login(self.manager)
-        self.assertEqual(self.client.post(reverse('maintenance:bulk_delete'), {'selected_ids': [record.pk]}).status_code, 403)
+        self.client.force_login(self.engineer)
+        self.assertEqual(self.client.get(reverse('maintenance:record_action', args=[record.pk])).status_code, 405)
 
-    def test_soft_deleted_ticket_is_hidden(self):
+    def test_only_a_manager_changes_priority(self):
         record = self.make_record()
-        record.is_active = False
-        record.save()
-        self.login(self.manager)
-        self.assertEqual(self.client.get(reverse('maintenance:record_detail', args=[record.pk])).status_code, 404)
+        self.act(self.engineer, record, action='priority', priority='CRITICAL')
+        record.refresh_from_db()
+        self.assertEqual(record.priority, 'MEDIUM')
+        self.act(self.manager, record, action='priority', priority='CRITICAL')
+        record.refresh_from_db()
+        self.assertEqual(record.priority, 'CRITICAL')
 
-
-class SuperuserStaffConsistencyTests(MaintenanceTestCase):
     def test_superuser_with_default_profile_role_can_work_a_ticket(self):
-        # The staff test used by templates and by the decorator must agree.
-        admin = User.objects.create_superuser('root1', password='pw-for-tests-12345')
-        record = self.make_record(status='DIAGNOSED')
-        self.client.force_login(admin)
-        self.client.post(reverse('maintenance:record_transition', args=[record.pk]), {'to_status': 'IN_PROGRESS'})
+        boss = make_user('root', 'viewer', with_module_access=False)
+        boss.is_superuser = True
+        boss.save()
+        record = self.make_record()
+        self.act(boss, record, action='start')
         record.refresh_from_db()
         self.assertEqual(record.status, 'IN_PROGRESS')

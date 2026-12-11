@@ -9,7 +9,7 @@ from maintenance.models import MaintenanceActivityLog, MaintenanceRecord, Preven
 from maintenance.services import (
     generate_due_pm_records, machine_impression_total, pm_plan_status, remind_overdue_pm,
 )
-from maintenance.workflow import TransitionError, transition_record
+from maintenance import workflow
 
 from .base import MaintenanceTestCase
 
@@ -45,7 +45,7 @@ class PMGenerationTests(MaintenanceTestCase):
         result = generate_due_pm_records(actor=self.manager)
         self.assertEqual(len(result['created']), 1)
         record = result['created'][0]
-        self.assertEqual((record.maintenance_type, record.status, record.pm_plan), ('PREVENTIVE', 'DIAGNOSED', plan))
+        self.assertEqual((record.maintenance_type, record.status, record.pm_plan), ('PREVENTIVE', 'OPEN', plan))
         self.assertEqual(record.assigned_to, self.engineer)
         self.assertEqual(list(record.checklist_items.values_list('text', flat=True)), ['Clean rollers', 'Check guards'])
 
@@ -60,22 +60,21 @@ class PMGenerationTests(MaintenanceTestCase):
         result = generate_due_pm_records(actor=self.manager)
         self.assertEqual((len(result['created']), result['skipped']), (0, 1))
 
-    def test_next_due_date_advances_from_the_due_date_past_today(self):
+    def test_late_job_stays_open_and_nothing_piles_up(self):
         today = timezone.localdate()
-        plan = self.make_plan(next_due_at=today - timedelta(days=65), interval_value=30)
+        plan = self.make_plan(next_due_at=today - timedelta(days=65))
         generate_due_pm_records(actor=self.manager)
+        self.assertEqual(len(generate_due_pm_records(actor=self.manager)['created']), 0)
         plan.refresh_from_db()
-        self.assertEqual(plan.next_due_at, today - timedelta(days=65) + timedelta(days=90))
-        self.assertGreater(plan.next_due_at, today)
+        self.assertEqual(plan.next_due_at, today - timedelta(days=65))       # still shows as overdue
+        self.assertEqual(pm_plan_status(plan, today)[0], 'overdue')
 
-    def test_same_occurrence_cannot_be_created_twice_even_if_state_is_rewound(self):
+    def test_cancelled_job_moves_the_plan_on_without_marking_it_done(self):
         plan = self.make_plan()
-        generate_due_pm_records(actor=self.manager)
-        due = (timezone.localdate() - timedelta(days=1))
-        PreventiveMaintenancePlan.objects.filter(pk=plan.pk).update(next_due_at=due)
-        result = generate_due_pm_records(actor=self.manager)
-        self.assertEqual(len(result['created']), 0)
-        self.assertEqual(MaintenanceRecord.objects.filter(pm_plan=plan).count(), 1)
+        record = generate_due_pm_records(actor=self.manager)['created'][0]
+        workflow.cancel(record, self.engineer, 'machine not available')
+        plan.refresh_from_db()
+        self.assertEqual((plan.next_due_at, plan.last_done_at), (timezone.localdate() + timedelta(days=30), None))
 
     def test_disabled_plan_is_ignored(self):
         self.make_plan(is_active=False)
@@ -84,18 +83,20 @@ class PMGenerationTests(MaintenanceTestCase):
     def test_one_failing_plan_does_not_stop_the_others(self):
         good = self.make_plan(title='Good plan')
         bad = self.make_plan(title='Bad plan', machine=self.other_machine)
-        original = PreventiveMaintenancePlan.save
+        from unittest import mock
+
+        from maintenance import services
+
+        original = services.create_pm_record
 
         def flaky(plan, *args, **kwargs):
+            record = original(plan, *args, **kwargs)
             if plan.pk == bad.pk:
                 raise RuntimeError('boom')
-            return original(plan, *args, **kwargs)
+            return record
 
-        PreventiveMaintenancePlan.save = flaky
-        try:
+        with mock.patch.object(services, 'create_pm_record', flaky):
             result = generate_due_pm_records(actor=self.manager)
-        finally:
-            PreventiveMaintenancePlan.save = original
         self.assertEqual([r.pm_plan for r in result['created']], [good])
         self.assertEqual([p.pk for p, _ in result['failed']], [bad.pk])
         self.assertFalse(MaintenanceRecord.objects.filter(pm_plan=bad).exists())   # rolled back
@@ -140,7 +141,12 @@ class ImpressionPlanTests(MaintenanceTestCase):
         self.assertEqual(len(generate_due_pm_records(actor=self.manager)['created']), 1)
         self.assertEqual(len(generate_due_pm_records(actor=self.manager)['created']), 0)
         plan.refresh_from_db()
-        self.assertEqual(plan.next_due_impressions, 200000)
+        self.assertEqual(plan.next_due_impressions, 100000)       # moves on when the job is done
+        record = MaintenanceRecord.objects.get(pm_plan=plan)
+        record = workflow.start(record, self.engineer, machine_stopped=False)
+        workflow.mark_done(record, self.engineer, 'serviced', True, ['IN_HOUSE'])
+        plan.refresh_from_db()
+        self.assertEqual(plan.next_due_impressions, 205000)       # counted from when it was done
 
     def test_plan_status_labels(self):
         today = date(2026, 6, 15)
@@ -157,59 +163,31 @@ class ImpressionPlanTests(MaintenanceTestCase):
 
 
 class PMTicketWorkflowTests(MaintenanceTestCase):
-    def raise_ticket(self, **plan_values):
-        plan = PreventiveMaintenancePlan.objects.create(
+    def raise_ticket(self):
+        PreventiveMaintenancePlan.objects.create(
             machine=self.machine, title='Weekly', interval_type='DAYS', interval_value=7,
-            next_due_at=timezone.localdate(), checklist='Check belts\nCheck guards', **plan_values,
+            next_due_at=timezone.localdate(), checklist='Check belts\nCheck guards',
         )
-        return generate_due_pm_records(actor=self.manager)['created'][0], plan
+        return generate_due_pm_records(actor=self.manager)['created'][0]
 
-    def test_checklist_must_be_finished_before_completion(self):
-        record, _plan = self.raise_ticket()
-        record = transition_record(record, 'IN_PROGRESS', self.engineer)
-        record.repair_action = 'Inspected'
-        record.save()
-        with self.assertRaises(TransitionError):
-            transition_record(record, 'COMPLETED', self.engineer)
-        record.checklist_items.update(is_done=True)
-        self.assertEqual(transition_record(record, 'COMPLETED', self.engineer).status, 'COMPLETED')
-
-    def test_pm_needs_no_root_cause(self):
-        record, _plan = self.raise_ticket()
-        record = transition_record(record, 'IN_PROGRESS', self.engineer)
-        record.checklist_items.update(is_done=True)
-        record.repair_action = 'Inspected'
-        record.save()
-        self.assertEqual(transition_record(record, 'COMPLETED', self.engineer).status, 'COMPLETED')
-
-    def test_verification_records_last_done_on_the_plan(self):
-        record, plan = self.raise_ticket()
-        record = transition_record(record, 'IN_PROGRESS', self.engineer)
-        record.checklist_items.update(is_done=True)
-        record.repair_action, record.test_result = 'Inspected', 'PASS'
-        record.save()
-        record = transition_record(record, 'COMPLETED', self.engineer)
-        transition_record(record, 'VERIFIED', self.engineer)
-        plan.refresh_from_db()
-        self.assertEqual(plan.last_done_at, timezone.localdate())
+    def tick(self, user, record, item):
+        self.client.force_login(user)
+        return self.client.post(reverse('maintenance:record_action', args=[record.pk]), {
+            'action': 'checklist', f'done_{item.pk}': 'on', f'finding_{item.pk}': 'Belt worn, replaced',
+        })
 
     def test_checklist_results_are_saved_with_who_and_when(self):
-        record, _plan = self.raise_ticket()
+        record = self.raise_ticket()
         item = record.checklist_items.first()
-        self.client.force_login(self.engineer)
-        self.client.post(reverse('maintenance:record_checklist_update', args=[record.pk]), {
-            f'done_{item.pk}': 'on', f'finding_{item.pk}': 'Belt worn, replaced',
-        })
+        self.tick(self.engineer, record, item)
         item.refresh_from_db()
         self.assertTrue(item.is_done)
         self.assertEqual((item.finding, item.done_by), ('Belt worn, replaced', self.engineer))
 
     def test_operator_cannot_edit_the_checklist(self):
-        record, _plan = self.raise_ticket()
+        record = self.raise_ticket()
         item = record.checklist_items.first()
-        self.client.force_login(self.operator)
-        response = self.client.post(reverse('maintenance:record_checklist_update', args=[record.pk]), {f'done_{item.pk}': 'on'})
-        self.assertEqual(response.status_code, 403)
+        self.tick(self.operator, record, item)
         item.refresh_from_db()
         self.assertFalse(item.is_done)
 
@@ -231,7 +209,7 @@ class OverdueReminderTests(MaintenanceTestCase):
 
     def test_closed_tickets_are_not_reminded(self):
         record, _plan = self.make_overdue()
-        MaintenanceRecord.objects.filter(pk=record.pk).update(status='CLOSED')
+        MaintenanceRecord.objects.filter(pk=record.pk).update(status='DONE')
         self.assertEqual(len(remind_overdue_pm(as_of=timezone.localdate() + timedelta(days=1), actor=self.manager)), 0)
 
 

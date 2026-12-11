@@ -1,0 +1,27 @@
+<style>
+.mx-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; align-items: start; }
+.mx-col { min-width: 0; }
+.mx-col h3 { display: flex; justify-content: space-between; margin: 0 0 8px; font-size: 1rem; }
+.mx-card { display: block; border: 1px solid var(--erp-border, #d9dee7); border-left: 4px solid #94a3b8; border-radius: 10px;
+           padding: 10px 12px; margin-bottom: 8px; text-decoration: none; color: inherit; background: var(--erp-surface, #fff); }
+.mx-card:hover { border-color: #3b82f6; }
+.mx-stop .mx-card { border-left-color: #dc2626; }
+.mx-wait .mx-card { border-left-color: #d97706; }
+.mx-ok .mx-card { border-left-color: #16a34a; }
+.mx-muted { color: var(--erp-text-muted, #64748b); font-size: .85rem; }
+.mx-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.mx-actions > form, .mx-actions > details { margin: 0; }
+.mx-big { min-height: 46px; font-size: 1.02rem; padding: 10px 22px; }
+details.mx-do[open] { flex-basis: 100%; border: 1px solid var(--erp-border, #d9dee7); border-radius: 10px; padding: 12px; }
+details.mx-do > summary { cursor: pointer; list-style: none; display: inline-block; }
+details.mx-do > summary::-webkit-details-marker { display: none; }
+.mx-form { display: grid; gap: 12px; max-width: 560px; margin-top: 12px; }
+.mx-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.mx-choice { display: inline-flex; gap: 6px; align-items: center; margin-right: 16px; min-height: 34px; }
+.mx-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mx-step { font-size: .8rem; padding: 3px 10px; border-radius: 999px; background: #e8ecf2; color: #475569; }
+.mx-step.on { background: #dcfce7; color: #166534; }
+.mx-req { border: 1px solid var(--erp-border, #d9dee7); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+.mx-part { border-bottom: 1px dashed var(--erp-border, #d9dee7); padding-bottom: 10px; display: grid; gap: 10px; }
+@media (max-width: 640px) { .mx-actions > * , .mx-actions .erp-btn { width: 100%; } }
+</style>

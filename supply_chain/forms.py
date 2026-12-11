@@ -1,6 +1,7 @@
 import io
 
 from django import forms
+from django.db import models
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
@@ -155,6 +156,11 @@ class QuickRawMaterialSkuForm(forms.Form):
         return name
 
 
+MAINTENANCE_ONLY_TYPE_CODES = ('MNT', 'SRV')
+# Words that suggest a "production service" is really a machine repair. A warning only, never a block.
+REPAIR_WORDS = ('repair', 'service', 'roller', 'bearing', 'gear', 'motor', 'pump', 'compressor', 'overhaul', 'rewinding')
+
+
 class ItemRequestForm(forms.ModelForm):
     class Meta:
         model = ItemRequest
@@ -171,6 +177,7 @@ class ItemRequestForm(forms.ModelForm):
             'local_import',
             'part_number',
             'required_quantity',
+            'needed_by',
             'department',
             'existing_sku',
             'estimated_unit_price',
@@ -190,6 +197,7 @@ class ItemRequestForm(forms.ModelForm):
             'local_import': forms.Select(attrs={'class': 'erp-select'}),
             'part_number': forms.TextInput(attrs={'class': 'erp-input'}),
             'required_quantity': forms.NumberInput(attrs={'class': 'erp-input', 'step': '0.01'}),
+            'needed_by': forms.DateInput(attrs={'class': 'erp-input', 'type': 'date'}, format='%Y-%m-%d'),
             'department': forms.Select(attrs={'class': 'erp-select'}),
             'existing_sku': forms.Select(attrs={'class': 'erp-select'}),
             'estimated_unit_price': forms.NumberInput(attrs={'class': 'erp-input', 'step': '0.01'}),
@@ -199,7 +207,17 @@ class ItemRequestForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['request_type'].queryset = ItemRequestType.objects.filter(is_active=True)
+        # Maintenance parts and services are raised from the Maintenance module only; a request
+        # that already has one of those types can still be edited.
+        types = ItemRequestType.objects.filter(is_active=True)
+        blocked = models.Q(code__in=MAINTENANCE_ONLY_TYPE_CODES)
+        if self.instance and self.instance.pk and self.instance.request_type_id:
+            blocked &= ~models.Q(pk=self.instance.request_type_id)
+        self.fields['request_type'].queryset = types.exclude(blocked)
+        self.fields['request_type'].error_messages['invalid_choice'] = (
+            'Maintenance parts and services are raised from Maintenance > Requests.'
+        )
+        self.fields['needed_by'].required = False
         self.fields['machine'].queryset = Machine.objects.filter(is_active=True) if hasattr(Machine, 'is_active') else Machine.objects.all()
         self.fields['machine'].required = False
         self.fields['machine_other'].required = False

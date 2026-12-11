@@ -9,11 +9,11 @@ Definitions (also shown on the report page):
 * MTTR: average length of the CLOSED breakdown downtime intervals that started in
   the range (so it measures time the machine was out of production, not
   technician labour). Open intervals are excluded until they close.
-* Repair vs waiting time: time tickets spent In Progress versus Awaiting Parts /
-  Awaiting Vendor, read from the status history.
+* Repair vs waiting time: time tickets spent In progress versus Waiting (parts or
+  outside work), read from the status history.
 * Repeat fault: the same machine and fault category on two or more tickets.
-* PM compliance: preventive tickets raised in the range that reached Verified or
-  Closed, as a share of those raised (cancelled excluded).
+* PM compliance: preventive tickets raised in the range that were Done or Approved,
+  as a share of those raised (cancelled excluded).
 * MTBF is deliberately not computed: it needs the machine's operating hours, and
   the ERP does not record them reliably.
 
@@ -27,7 +27,7 @@ from django.utils import timezone
 
 from .models import MachineDowntime, MaintenanceActivityLog, MaintenanceRecord
 
-WAITING = {'AWAITING_PARTS', 'AWAITING_VENDOR'}
+WAITING = {'WAITING'}
 
 
 def _aware(day, end_of_day=False):
@@ -35,7 +35,7 @@ def _aware(day, end_of_day=False):
     return timezone.make_aware(stamp)
 
 
-def build_report(date_from, date_to):
+def build_report(date_from, date_to, machine_id=None):
     start, end = _aware(date_from), _aware(date_to, end_of_day=True)
     now = timezone.now()
 
@@ -43,7 +43,9 @@ def build_report(date_from, date_to):
         MaintenanceRecord.objects.filter(is_active=True, reported_date__gte=date_from, reported_date__lte=date_to)
         .exclude(status='CANCELLED')
     )
-    breakdown_q = Q(maintenance_type='BREAKDOWN') | Q(machine_stopped=True)
+    if machine_id:
+        scope = scope.filter(machine_id=machine_id)
+    breakdown_q = Q(maintenance_type='BREAKDOWN') | (Q(machine_stopped=True) & ~Q(maintenance_type__in=('PREVENTIVE', 'IMPROVEMENT')))
 
     machine_rows = {}
     for row in scope.values('machine_id', 'machine__name').annotate(
@@ -58,6 +60,8 @@ def build_report(date_from, date_to):
     intervals = MachineDowntime.objects.filter(
         Q(end_at__isnull=True) | Q(end_at__gt=start), start_at__lte=end,
     ).select_related('machine')
+    if machine_id:
+        intervals = intervals.filter(machine_id=machine_id)
     for interval in intervals:
         row = machine_rows.setdefault(interval.machine_id, {
             'machine': interval.machine.name, 'tickets': 0, 'breakdowns': 0, 'downtime_hours': 0.0,
@@ -86,7 +90,7 @@ def build_report(date_from, date_to):
     }
 
     repeats = list(
-        scope.filter(fault_types__isnull=False)
+        scope.filter(fault_types__isnull=False).exclude(maintenance_type='IMPROVEMENT')
         .values('machine__name', 'fault_types__name')
         .annotate(n=Count('id', distinct=True)).filter(n__gte=2).order_by('-n', 'machine__name')[:20]
     )
@@ -113,17 +117,18 @@ def build_report(date_from, date_to):
 
     pm = scope.filter(pm_plan__isnull=False)
     pm_total = pm.count()
-    pm_done = pm.filter(status__in=('VERIFIED', 'CLOSED')).count()
+    pm_done = pm.filter(status__in=MaintenanceRecord.FINISHED_STATUSES).count()
 
     return {
         'total_tickets': scope.count(),
         'open_count': scope.filter(status__in=MaintenanceRecord.OPEN_STATUSES).count(),
-        'closed_count': scope.filter(status='CLOSED').count(),
+        'closed_count': scope.filter(status__in=MaintenanceRecord.FINISHED_STATUSES).count(),
         'by_machine': by_machine,
         'total_downtime_hours': round(sum(r['downtime_hours'] for r in by_machine), 1),
         'overall_mttr_minutes': (sum(all_repairs) / len(all_repairs)) if all_repairs else None,
         'by_type': by_type,
         'breakdown_tickets': by_type.get('BREAKDOWN', 0),
+        'breakdown_count': sum(r['breakdowns'] for r in by_machine),
         'preventive_tickets': by_type.get('PREVENTIVE', 0),
         'repeat_faults': repeats,
         'repair_hours': round(repair_seconds / 3600, 1),

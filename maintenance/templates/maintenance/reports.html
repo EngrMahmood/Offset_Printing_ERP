@@ -1,40 +1,91 @@
 {% extends 'theme/base.html' %}
+{% load maintenance_extras %}
 
 {% block title %}Maintenance Reports{% endblock %}
 {% block header_title %}Maintenance Reports{% endblock %}
-{% block header_subtitle %}Breakdowns, downtime, repair time versus waiting time, repeat faults and preventive compliance.{% endblock %}
+{% block header_subtitle %}How the machines did, and where the stopped time went.{% endblock %}
+
+{% block extra_head %}
+<style>
+.dt-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.dt-card { border: 1px solid var(--erp-border, #d9dee7); border-radius: 10px; padding: 14px 16px; }
+.dt-card .dt-big { font-size: 1.6rem; font-weight: 700; }
+.dt-card .dt-sub { font-size: 0.82rem; color: var(--erp-text-muted, #64748b); }
+.dt-bar { height: 10px; border-radius: 6px; background: #e8ecf2; overflow: hidden; margin-top: 8px; }
+.dt-bar > span { display: block; height: 100%; background: #3b82f6; }
+.dt-team-supply_chain .dt-bar > span, .dt-team-supplier .dt-bar > span { background: #f59e0b; }
+.dt-team-vendor .dt-bar > span { background: #ef4444; }
+.dt-team-untracked .dt-bar > span { background: #94a3b8; }
+details.dt-interval summary { cursor: pointer; }
+.erp-page-stack { grid-template-columns: minmax(0, 1fr); }   /* wide tables scroll inside their own box on phones */
+.dt-tabs { display: flex; gap: 8px; margin-top: 12px; }
+.dt-heads { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+</style>
+{% endblock %}
 
 {% block content %}
 <div class="erp-page-stack">
     <section class="erp-section-shell">
         <form method="get" style="display:flex; gap:12px; align-items:end; flex-wrap:wrap;">
+            <input type="hidden" name="view" value="{{ view }}">
             <div class="erp-input-group"><label class="erp-input-label">From</label><input type="date" name="date_from" value="{{ date_from }}" class="erp-input"></div>
             <div class="erp-input-group"><label class="erp-input-label">To</label><input type="date" name="date_to" value="{{ date_to }}" class="erp-input"></div>
+            <div class="erp-input-group">
+                <label class="erp-input-label">Machine</label>
+                <select name="machine" class="erp-select">
+                    <option value="">All machines</option>
+                    {% for machine in machines %}<option value="{{ machine.pk }}" {% if selected_machine == machine.pk|stringformat:"s" %}selected{% endif %}>{{ machine.name }}</option>{% endfor %}
+                </select>
+            </div>
             <button type="submit" class="erp-btn erp-btn-primary">Apply</button>
         </form>
-    </section>
-
-    <section class="erp-section-shell">
-        <div style="display:flex; gap:28px; flex-wrap:wrap;">
-            <div><strong>{{ total_tickets }}</strong> tickets</div>
-            <div><strong>{{ open_count }}</strong> open</div>
-            <div><strong>{{ closed_count }}</strong> closed</div>
-            <div><strong>{{ breakdown_tickets }}</strong> breakdown</div>
-            <div><strong>{{ preventive_tickets }}</strong> preventive</div>
-            <div><strong>{{ total_downtime_hours }}</strong> h total downtime</div>
-            <div><strong>{% if overall_mttr_minutes is not None %}{{ overall_mttr_minutes|floatformat:0 }} min{% else %}—{% endif %}</strong> MTTR</div>
-            <div><strong>{{ repair_hours }}</strong> h repairing · <strong>{{ waiting_hours }}</strong> h waiting (parts / vendor)</div>
-            <div><strong>{% if pm_compliance_pct is not None %}{{ pm_compliance_pct }}%{% else %}—{% endif %}</strong> PM compliance ({{ pm_done }} of {{ pm_total }} done, {{ pm_open }} open)</div>
+        <div class="dt-tabs">
+            <a class="erp-btn {% if view == 'summary' %}erp-btn-primary{% else %}erp-btn-secondary{% endif %}" href="?view=summary&date_from={{ date_from }}&date_to={{ date_to }}&machine={{ selected_machine }}">Summary</a>
+            <a class="erp-btn {% if view == 'details' %}erp-btn-primary{% else %}erp-btn-secondary{% endif %}" href="?view=details&date_from={{ date_from }}&date_to={{ date_to }}&machine={{ selected_machine }}">Details</a>
         </div>
     </section>
 
+{% if view == 'summary' %}
     <section class="erp-section-shell">
-        <h3>By Machine</h3>
+        <div class="dt-heads">
+            <div class="dt-card"><div class="dt-sub">Downtime</div><div class="dt-big">{{ total_downtime_hours }} h</div><div class="dt-sub">machines unavailable</div></div>
+            <div class="dt-card"><div class="dt-sub">Breakdowns</div><div class="dt-big">{{ breakdown_count }}</div><div class="dt-sub">of {{ total_tickets }} ticket{{ total_tickets|pluralize }}, {{ open_count }} still open</div></div>
+            <div class="dt-card"><div class="dt-sub">Average repair time (MTTR)</div><div class="dt-big">{% if overall_mttr_minutes is not None %}{{ mttr_text }}{% else %}—{% endif %}</div><div class="dt-sub">stopped to running again</div></div>
+            <div class="dt-card"><div class="dt-sub">Waiting for parts / vendor</div><div class="dt-big">{{ waiting_hours }} h</div><div class="dt-sub">{{ repair_hours }} h spent working</div></div>
+            <div class="dt-card"><div class="dt-sub">Preventive done</div><div class="dt-big">{% if pm_compliance_pct is not None %}{{ pm_compliance_pct }}%{% else %}—{% endif %}</div><div class="dt-sub">{{ pm_done }} of {{ pm_total }} jobs, {{ pm_open }} open</div></div>
+        </div>
+    </section>
+
+    {% if analysis.ongoing_waits %}
+    <section class="erp-section-shell" style="border-left:4px solid #e5484d;">
+        <h3>Waiting right now</h3>
+        <p class="erp-help-text">Machines held up at this moment by something outside the repair itself.</p>
         <div class="erp-table-wrap erp-table-dense">
             <table class="erp-table">
-                <thead>
-                    <tr><th>Machine</th><th>Tickets</th><th>Breakdowns</th><th>Downtime (h)</th><th>MTTR (min)</th><th>Total Maintenance Cost</th></tr>
-                </thead>
+                <thead><tr><th>Machine</th><th>Ticket</th><th>Waiting for</th><th>Request</th><th>Supplier / vendor</th><th>Where it is</th><th>Waiting</th></tr></thead>
+                <tbody>
+                    {% for wait in analysis.ongoing_waits %}
+                    <tr>
+                        <td><strong>{{ wait.machine }}</strong></td>
+                        <td>{% if wait.record %}<a href="{% url 'maintenance:record_detail' wait.record.pk %}">{{ wait.record.record_no }}</a>{% endif %}</td>
+                        <td>{{ wait.kind }}{% if wait.item %}: {{ wait.item }}{% endif %}</td>
+                        <td>{% if wait.request_pk %}<a href="{% url 'supply_chain:item_request_detail' wait.request_pk %}">{{ wait.request_no }}</a><div class="erp-help-text">{{ wait.request_status }}</div>{% else %}<span class="erp-badge erp-badge-rejected">No request linked</span>{% endif %}</td>
+                        <td>{{ wait.supplier|default:"—" }}</td>
+                        <td>{{ wait.stage|default:"—" }}</td>
+                        <td><strong>{{ wait.duration }}</strong></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="erp-section-shell">
+        <h3>By machine</h3>
+        <div class="erp-table-wrap erp-table-dense">
+            <table class="erp-table">
+                <thead><tr><th>Machine</th><th>Tickets</th><th>Breakdowns</th><th>Downtime (h)</th><th>MTTR (min)</th><th>Maintenance cost</th></tr></thead>
                 <tbody>
                     {% for row in by_machine %}
                     <tr>
@@ -52,13 +103,129 @@
             </table>
         </div>
     </section>
+{% else %}
+    <section class="erp-section-shell">
+        <h3>Who held the machines up</h3>
+        <div class="dt-cards">
+            {% for team in analysis.teams %}
+            <div class="dt-card dt-team-{{ team.key }}">
+                <div class="dt-sub">{{ team.label }}</div>
+                <div class="dt-big">{{ team.duration }}</div>
+                <div class="dt-sub">{{ team.pct }}% of downtime</div>
+                <div class="dt-bar"><span style="width: {{ team.pct }}%"></span></div>
+            </div>
+            {% empty %}
+            <p>No downtime recorded in this period.</p>
+            {% endfor %}
+        </div>
+    </section>
 
     <section class="erp-section-shell">
-        <h3>Repeat Faults</h3>
-        <p class="erp-help-text">The same machine and fault category on two or more tickets in the period.</p>
+        <h3>By process step</h3>
+        <p class="erp-help-text">Waiting for spare parts is split by what Supply Chain was doing, using the dates on the linked Item Request.</p>
         <div class="erp-table-wrap erp-table-dense">
             <table class="erp-table">
-                <thead><tr><th>Machine</th><th>Fault category</th><th>Times</th></tr></thead>
+                <thead><tr><th>Step</th><th>Owner</th><th>Time lost</th><th>Share</th><th>Times</th><th>Average</th></tr></thead>
+                <tbody>
+                    {% for step in analysis.steps %}
+                    <tr class="dt-team-{{ step.team_key }}">
+                        <td>{{ step.label }}</td>
+                        <td>{{ step.team }}</td>
+                        <td><strong>{{ step.duration }}</strong></td>
+                        <td style="min-width:130px;">{{ step.pct }}%<div class="dt-bar"><span style="width: {{ step.pct }}%"></span></div></td>
+                        <td>{{ step.occurrences }}</td>
+                        <td>{{ step.average }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="6">Nothing to show for this period.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    {% if analysis.longest_waits %}
+    <section class="erp-section-shell">
+        <h3>Longest waits on parts and vendors</h3>
+        <p class="erp-help-text">Use this list to ask Procurement or a vendor to speed up.</p>
+        <div class="erp-table-wrap erp-table-dense">
+            <table class="erp-table">
+                <thead><tr><th>Machine</th><th>Ticket</th><th>Waiting for</th><th>Request</th><th>Supplier / vendor</th><th>Stage</th><th>Started</th><th>Waited</th></tr></thead>
+                <tbody>
+                    {% for wait in analysis.longest_waits %}
+                    <tr>
+                        <td>{{ wait.machine }}</td>
+                        <td>{% if wait.record %}<a href="{% url 'maintenance:record_detail' wait.record.pk %}">{{ wait.record.record_no }}</a>{% endif %}</td>
+                        <td>{{ wait.kind }}{% if wait.item %}: {{ wait.item }}{% endif %}</td>
+                        <td>{% if wait.request_pk %}<a href="{% url 'supply_chain:item_request_detail' wait.request_pk %}">{{ wait.request_no }}</a>{% else %}—{% endif %}</td>
+                        <td>{{ wait.supplier|default:"—" }}</td>
+                        <td>{{ wait.stage|default:"—" }}{% if wait.ongoing %} <span class="erp-badge erp-badge-rejected">ongoing</span>{% endif %}</td>
+                        <td>{{ wait.started_at|date:"d M H:i" }}</td>
+                        <td><strong>{{ wait.duration }}</strong></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="erp-section-shell">
+        <h3>Downtime by machine and team</h3>
+        <div class="erp-table-wrap erp-table-dense">
+            <table class="erp-table">
+                <thead>
+                    <tr><th>Machine</th><th>Total</th>{% for team in analysis.team_order %}{% if team != 'untracked' %}<th>{{ analysis.team_labels|get_item:team }}</th>{% endif %}{% endfor %}</tr>
+                </thead>
+                <tbody>
+                    {% for row in analysis.machines %}
+                    <tr>
+                        <td>{{ row.machine }}</td><td><strong>{{ row.total }}</strong></td>
+                        {% for team in analysis.team_order %}{% if team != 'untracked' %}<td>{{ row.teams|get_item:team }}</td>{% endif %}{% endfor %}
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="6">No downtime in this period.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="erp-section-shell">
+        <h3>Each stoppage</h3>
+        <div class="erp-table-wrap erp-table-dense">
+            <table class="erp-table">
+                <thead><tr><th>Machine</th><th>Stopped</th><th>Restored</th><th>Total</th><th>Ticket</th><th>Steps</th></tr></thead>
+                <tbody>
+                    {% for row in intervals %}
+                    <tr>
+                        <td>{{ row.interval.machine }}</td>
+                        <td>{{ row.interval.start_at|date:"d M Y H:i" }}</td>
+                        <td>{% if row.ongoing %}<span class="erp-badge erp-badge-rejected">still stopped</span>{% else %}{{ row.interval.end_at|date:"d M Y H:i" }}{% endif %}</td>
+                        <td><strong>{{ row.duration }}</strong></td>
+                        <td>{% if row.interval.record %}<a href="{% url 'maintenance:record_detail' row.interval.record.pk %}">{{ row.interval.record.record_no }}</a>{% endif %}</td>
+                        <td>
+                            <details class="dt-interval"><summary>{{ row.steps|length }} step{{ row.steps|length|pluralize }}</summary>
+                                <ul style="margin:6px 0 0; padding-left:18px;">
+                                    {% for step in row.steps %}<li>{{ step.label }} — <strong>{{ step.duration }}</strong> <span class="erp-help-text">({{ step.team }})</span></li>{% endfor %}
+                                </ul>
+                            </details>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="6">No stoppages in this period.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="erp-section-shell">
+        <h3>Repeat faults</h3>
+        <p class="erp-help-text">The same machine and problem area on two or more tickets in the period.</p>
+        <div class="erp-table-wrap erp-table-dense">
+            <table class="erp-table">
+                <thead><tr><th>Machine</th><th>Problem area</th><th>Times</th></tr></thead>
                 <tbody>
                     {% for row in repeat_faults %}
                     <tr><td>{{ row.machine__name }}</td><td>{{ row.fault_types__name }}</td><td>{{ row.n }}</td></tr>
@@ -73,13 +240,14 @@
     <section class="erp-section-shell">
         <h3>How these numbers are worked out</h3>
         <ul class="erp-help-text">
-            <li>Tickets reported in the period are counted; cancelled tickets are excluded.</li>
-            <li><strong>Downtime</strong> is time the machine was unavailable, clipped to the period; a machine still down is counted up to now.</li>
-            <li><strong>MTTR</strong> is the average length of breakdown downtime that has ended (it measures time out of production, not technician hours). Downtime still open is left out until it closes.</li>
-            <li><strong>Repairing / waiting</strong> come from each ticket's status history (In Progress versus Awaiting Parts / Vendor).</li>
-            <li><strong>PM compliance</strong> is preventive tickets raised in the period that reached Verified or Closed.</li>
-            <li><strong>MTBF</strong> is not shown: it needs reliable machine operating hours, which the ERP does not record.</li>
+            <li>Tickets reported in the period are counted; cancelled tickets are left out.</li>
+            <li><strong>Downtime</strong> is time a machine was unavailable, including planned stops, cut to the period. A machine still down is counted up to now.</li>
+            <li><strong>MTTR</strong> is the average length of breakdown stoppages that have ended. It measures time out of production, not hours worked.</li>
+            <li><strong>Working / waiting</strong> come from each ticket's history: time In progress against time Waiting.</li>
+            <li><strong>Preventive done</strong> is preventive jobs raised in the period that are Done or Approved.</li>
+            <li><strong>Maintenance cost</strong> is the purchase price of received parts and services, plus hours worked at {{ labour_rate }} per hour.</li>
         </ul>
     </section>
+{% endif %}
 </div>
 {% endblock %}
