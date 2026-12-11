@@ -1,0 +1,3 @@
+{% for bar in bars %}
+<div class="mx-bar"><span>{{ bar.label }}</span><span><i style="width:{{ bar.width }}%"></i></span><strong>{{ bar.value }}{{ unit }}</strong></div>
+{% empty %}<p class="mx-muted">Nothing in this period.</p>{% endfor %}

@@ -5,7 +5,7 @@
 {% block header_title %}Maintenance Reports{% endblock %}
 {% block header_subtitle %}How the machines did, and where the stopped time went.{% endblock %}
 
-{% block extra_head %}
+{% block extra_head %}{% include 'maintenance/_style.html' %}
 <style>
 .dt-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
 .dt-card { border: 1px solid var(--erp-border, #d9dee7); border-radius: 10px; padding: 14px 16px; }
@@ -39,6 +39,9 @@ details.dt-interval summary { cursor: pointer; }
             </div>
             <button type="submit" class="erp-btn erp-btn-primary">Apply</button>
         </form>
+        <div class="mx-chips" style="margin-top:12px">
+            {% for p in periods %}<a class="mx-chip {% if p.on %}on{% endif %}" href="?view={{ view }}&date_from={{ p.date_from }}&date_to={{ p.date_to }}&machine={{ selected_machine }}">Last {{ p.days }} days</a>{% endfor %}
+        </div>
         <div class="dt-tabs">
             <a class="erp-btn {% if view == 'summary' %}erp-btn-primary{% else %}erp-btn-secondary{% endif %}" href="?view=summary&date_from={{ date_from }}&date_to={{ date_to }}&machine={{ selected_machine }}">Summary</a>
             <a class="erp-btn {% if view == 'details' %}erp-btn-primary{% else %}erp-btn-secondary{% endif %}" href="?view=details&date_from={{ date_from }}&date_to={{ date_to }}&machine={{ selected_machine }}">Details</a>
@@ -46,13 +49,13 @@ details.dt-interval summary { cursor: pointer; }
     </section>
 
 {% if view == 'summary' %}
-    <section class="erp-section-shell">
-        <div class="dt-heads">
-            <div class="dt-card"><div class="dt-sub">Downtime</div><div class="dt-big">{{ total_downtime_hours }} h</div><div class="dt-sub">machines unavailable</div></div>
-            <div class="dt-card"><div class="dt-sub">Breakdowns</div><div class="dt-big">{{ breakdown_count }}</div><div class="dt-sub">of {{ total_tickets }} ticket{{ total_tickets|pluralize }}, {{ open_count }} still open</div></div>
-            <div class="dt-card"><div class="dt-sub">Average repair time (MTTR)</div><div class="dt-big">{% if overall_mttr_minutes is not None %}{{ mttr_text }}{% else %}—{% endif %}</div><div class="dt-sub">stopped to running again</div></div>
-            <div class="dt-card"><div class="dt-sub">Waiting for parts / vendor</div><div class="dt-big">{{ waiting_hours }} h</div><div class="dt-sub">{{ repair_hours }} h spent working</div></div>
-            <div class="dt-card"><div class="dt-sub">Preventive done</div><div class="dt-big">{% if pm_compliance_pct is not None %}{{ pm_compliance_pct }}%{% else %}—{% endif %}</div><div class="dt-sub">{{ pm_done }} of {{ pm_total }} jobs, {{ pm_open }} open</div></div>
+    <section>
+        <div class="mx-kpis">
+            <div class="mx-kpi"><div class="mx-muted">Downtime</div><div class="v">{{ total_downtime_hours }} h</div><div class="mx-muted">machines unavailable</div></div>
+            <div class="mx-kpi"><div class="mx-muted">Breakdowns</div><div class="v">{{ breakdown_count }}</div><div class="mx-muted">of {{ total_tickets }} ticket{{ total_tickets|pluralize }}, {{ open_count }} still open</div></div>
+            <div class="mx-kpi"><div class="mx-muted">Average repair time (MTTR)</div><div class="v">{% if overall_mttr_minutes is not None %}{{ mttr_text }}{% else %}—{% endif %}</div><div class="mx-muted">stopped to running again</div></div>
+            <div class="mx-kpi"><div class="mx-muted">Waiting for parts / vendor</div><div class="v">{{ waiting_hours }} h</div><div class="mx-muted">{{ repair_hours }} h spent working</div></div>
+            <div class="mx-kpi"><div class="mx-muted">Preventive done</div><div class="v">{% if pm_compliance_pct is not None %}{{ pm_compliance_pct }}%{% else %}—{% endif %}</div><div class="mx-muted">{{ pm_done }} of {{ pm_total }} jobs, {{ pm_open }} open</div></div>
         </div>
     </section>
 
@@ -80,6 +83,26 @@ details.dt-interval summary { cursor: pointer; }
         </div>
     </section>
     {% endif %}
+
+    <section>
+        <h2 class="mx-h2">Which machines lost the most time?</h2>
+        <div class="erp-section-shell">{% include 'maintenance/_bars.html' with bars=machine_bars unit=" h" %}</div>
+    </section>
+
+    <section>
+        <h2 class="mx-h2">Why was time lost?</h2>
+        <div class="erp-section-shell">{% include 'maintenance/_bars.html' with bars=why_bars unit=" h" %}</div>
+    </section>
+
+    <section>
+        <h2 class="mx-h2">What type of work?</h2>
+        <div class="erp-section-shell">{% include 'maintenance/_bars.html' with bars=type_bars unit="" %}</div>
+    </section>
+
+    <section>
+        <h2 class="mx-h2">Who did the finished work?</h2>
+        <div class="erp-section-shell">{% include 'maintenance/_bars.html' with bars=who_bars unit="" %}</div>
+    </section>
 
     <section class="erp-section-shell">
         <h3>By machine</h3>

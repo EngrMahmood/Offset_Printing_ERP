@@ -43,7 +43,7 @@
                             {% elif sees_all %}<a href="{% url 'maintenance:record_detail' row.record.pk %}">{{ row.record.record_no }}</a>
                             {% else %}{{ row.record.record_no }}{% endif %}
                         </td>
-                        <td>{{ row.request.get_status_display }}</td>
+                        <td><span class="mx-tag {% if row.request.status == 'REJECTED' or row.request.status == 'CANCELLED' %}red{% else %}amber{% endif %}">{{ row.request.get_status_display }}</span></td>
                         <td>{{ row.request.needed_by|date:"d M"|default:'—' }}</td>
                         <td>{{ row.request.raised_by.get_full_name|default:row.request.raised_by.username }}</td>
                     </tr>

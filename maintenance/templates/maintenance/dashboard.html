@@ -5,7 +5,7 @@
 {% block header_title %}Maintenance{% endblock %}
 {% block header_subtitle %}What is stopped, what needs doing and what is waiting for approval.{% endblock %}
 {% block header_actions %}
-    <a href="{% url 'maintenance:complaint_create' %}" class="erp-btn erp-btn-primary">Report a problem</a>
+    <a href="{% url 'maintenance:complaint_create' %}" class="erp-btn erp-btn-primary mx-big">+ Report a problem</a>
 {% endblock %}
 {% block extra_head %}{% include 'maintenance/_style.html' %}{% endblock %}
 
@@ -43,23 +43,30 @@
         </div>
     </section>
     {% else %}
-    <div class="mx-cols">
-        {% for column in columns %}
-        <section class="erp-section-shell mx-col {% if column.tone %}mx-{{ column.tone }}{% endif %}">
-            <h3><span>{{ column.title }}</span><span>{{ column.tickets|length }}</span></h3>
+    {% for column in columns %}
+    <section>
+        <h2 class="mx-h2">{{ column.title }} <span class="mx-count">{{ column.tickets|length }}</span></h2>
+        {% if column.tickets %}
+        <div class="mx-grid">
             {% for t in column.tickets %}
-            <a class="mx-card" href="{% url 'maintenance:record_detail' t.pk %}">
-                <div><strong>{{ t.machine }}</strong> <span class="mx-muted">{{ t.record_no }}</span></div>
-                <div>{{ t.fault_description|truncatechars:90 }}</div>
-                <div class="mx-muted">{{ t.get_maintenance_type_display }} · {{ t.get_status_display }} ·
-                    {% if t.status == 'APPROVED' %}approved {{ t.approved_at|date:"d M" }}
-                    {% else %}reported {{ t.created_at|timesince }} ago{% endif %}
-                    {% if t.assigned_to %} · {{ t.assigned_to.get_full_name|default:t.assigned_to.username }}{% endif %}</div>
+            <a class="mx-card {{ t|card_tone }}" href="{% url 'maintenance:record_detail' t.pk %}">
+                <div class="mx-line mx-spread"><span class="mx-m">{{ t.machine }}</span><span class="mx-tag {{ t.status|status_tone }}">{{ t.get_status_display }}</span></div>
+                <div style="margin:6px 0">{{ t.fault_description|truncatechars:90 }}</div>
+                <div class="mx-line" style="margin-bottom:6px">
+                    <span class="mx-tag {{ t.maintenance_type|type_tone }}">{{ t.get_maintenance_type_display }}</span>
+                    {% for area in t.fault_types.all %}<span class="mx-tag">{{ area.name }}</span>{% endfor %}
+                </div>
+                <div class="mx-line mx-muted">
+                    {% if t|card_tone == 'stop' %}<span class="mx-tag red">Machine stopped</span>
+                    {% if t.blocks_planning %}<span class="mx-tag amber">Planning blocked</span>{% endif %}{% endif %}
+                    <span>{{ t.record_no }} · {% if t.status == 'APPROVED' %}approved {{ t.approved_at|date:"d M" }}{% else %}{{ t.created_at|timesince }} ago{% endif %}{% if t.assigned_to %} · {{ t.assigned_to.get_full_name|default:t.assigned_to.username }}{% endif %}</span>
+                </div>
             </a>
-            {% empty %}<p class="mx-muted">Nothing here.</p>{% endfor %}
-        </section>
-        {% endfor %}
-    </div>
+            {% endfor %}
+        </div>
+        {% else %}<div class="mx-empty">Nothing here.</div>{% endif %}
+    </section>
+    {% endfor %}
     {% endif %}
 </div>
 {% endblock %}

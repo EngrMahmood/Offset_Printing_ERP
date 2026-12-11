@@ -67,7 +67,7 @@ def _yes_no(value):
 def dashboard(request):
     """One board: what is stopped, what needs doing and what waits for approval."""
     is_staff = is_maintenance_staff(request.user)
-    tickets = MaintenanceRecord.objects.filter(is_active=True).select_related('machine', 'assigned_to', 'pm_plan')
+    tickets = MaintenanceRecord.objects.filter(is_active=True).select_related('machine', 'assigned_to', 'pm_plan').prefetch_related('fault_types')
     if not is_staff:
         tickets = tickets.filter(reported_by=request.user)
 
@@ -629,4 +629,35 @@ def reports(request):
     })
     if context['view'] == 'details':
         context['intervals'] = recent_intervals(date_from, date_to, machine_id or None)
+    today = timezone.localdate()
+    context['periods'] = [
+        {'days': days, 'date_from': (today - timedelta(days=days)).isoformat(), 'date_to': today.isoformat(),
+         'on': date_to == today and date_from == today - timedelta(days=days)}
+        for days in (7, 30, 90)
+    ]
+    context.update(_report_bars(context, date_from, date_to, machine_id))
     return render(request, 'maintenance/reports.html', context)
+
+
+def _bars(pairs):
+    """(label, value) pairs as rows with a bar width relative to the largest."""
+    pairs = sorted([pair for pair in pairs if pair[1]], key=lambda pair: -pair[1])
+    largest = pairs[0][1] if pairs else 0
+    return [{'label': label, 'value': value, 'width': round(value * 100 / largest)} for label, value in pairs]
+
+
+def _report_bars(report, date_from, date_to, machine_id):
+    finished = MaintenanceRecord.objects.filter(
+        is_active=True, reported_date__gte=date_from, reported_date__lte=date_to,
+        status__in=MaintenanceRecord.FINISHED_STATUSES)
+    if machine_id:
+        finished = finished.filter(machine_id=machine_id)
+    kinds = dict(MaintenanceRecord.EXECUTION_TYPE_CHOICES)
+    types = dict(MaintenanceRecord.MAINTENANCE_TYPE_CHOICES)
+    done_by = list(finished.values_list('execution_type', flat=True))
+    return {
+        'machine_bars': _bars((row['machine'], row['downtime_hours']) for row in report['by_machine']),
+        'why_bars': _bars((step['label'], step['hours']) for step in report['analysis']['steps']),
+        'type_bars': _bars((types.get(key, 'Not classified'), count) for key, count in report['by_type'].items()),
+        'who_bars': _bars((label, done_by.count(key)) for key, label in kinds.items()),
+    }

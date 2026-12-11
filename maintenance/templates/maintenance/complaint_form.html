@@ -7,6 +7,15 @@
     <a href="{% url 'maintenance:dashboard' %}" class="erp-btn erp-btn-secondary">Back to board</a>
 {% endblock %}
 
+{% block extra_head %}{% include 'maintenance/_style.html' %}
+<style>
+.mx-report .erp-radio-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.mx-report .erp-radio-group label { display: flex; gap: 8px; align-items: center; min-height: 54px; padding: 10px 14px; font-weight: 600; cursor: pointer;
+                                    border: 2px solid var(--erp-border, #d9e2ec); border-radius: 10px; }
+.mx-report .erp-radio-group label:has(input:checked) { border-color: #1f4f8a; background: #e9f1fb; color: #172434; }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="erp-page-stack">
     {% if duplicate_records %}
@@ -24,7 +33,7 @@
     {% endif %}
 
     <section class="erp-section-shell">
-        <form method="post" enctype="multipart/form-data" class="erp-form-grid" style="grid-template-columns:1fr; gap:20px; max-width:520px;">
+        <form method="post" enctype="multipart/form-data" class="erp-form-grid mx-report" style="grid-template-columns:1fr; gap:20px; max-width:520px;">
             {% csrf_token %}
             {% if duplicate_records %}<input type="hidden" name="confirm_duplicate" value="1">{% endif %}
             <div class="erp-input-group">
@@ -49,7 +58,7 @@
                 {% if form.photo.errors %}<div class="erp-alert erp-alert-danger">{{ form.photo.errors|striptags }}</div>{% endif %}
             </div>
             <div class="erp-actions">
-                <button type="submit" class="erp-btn erp-btn-primary" style="font-size:1.1rem; padding:14px 28px;">{% if duplicate_records %}Submit Anyway{% else %}Send to maintenance{% endif %}</button>
+                <button type="submit" class="erp-btn erp-btn-primary mx-big">{% if duplicate_records %}Submit Anyway{% else %}Send to maintenance{% endif %}</button>
             </div>
         </form>
     </section>

@@ -12,15 +12,25 @@
 {% block content %}
 <div class="erp-page-stack">
     <section class="erp-section-shell">
-        <p>
-            <span class="erp-badge {{ record.status|status_badge }}">{{ record.get_status_display }}</span>
-            {% if record.machine_stopped and record.status != 'DONE' and record.status != 'APPROVED' and record.status != 'CANCELLED' %}
-            <span class="erp-badge erp-badge-rejected">Machine stopped</span>
-            {% if record.blocks_planning %}<span class="erp-badge erp-badge-pending">Planning blocked until Done</span>{% endif %}
-            {% endif %}
-            <span class="mx-muted">Reported by {{ record.reported_by.get_full_name|default:record.reported_by.username }}, {{ record.created_at|timesince }} ago</span>
-        </p>
-        <p style="font-size:1.1rem;">{{ record.fault_description }}</p>
+        <div class="mx-line mx-spread">
+            <span class="mx-m" style="font-size:1.35rem;">{{ record.machine }}</span>
+            {% if record|card_tone == 'stop' %}<span class="mx-tag red">Machine stopped</span>{% else %}<span class="mx-tag green">Machine running</span>{% endif %}
+        </div>
+        <p style="font-size:1.15rem; margin:8px 0;">{{ record.fault_description }}</p>
+        <div class="mx-muted">Reported by {{ record.reported_by.get_full_name|default:record.reported_by.username }}, {{ record.created_at|timesince }} ago{% if record.assigned_to %} · with {{ record.assigned_to.get_full_name|default:record.assigned_to.username }}{% endif %}</div>
+        {% if record.status != 'CANCELLED' %}
+        <div class="mx-progress">
+            <div class="{% if record.status == 'OPEN' %}on{% else %}past{% endif %}">Open</div>
+            <div class="{% if record.status == 'IN_PROGRESS' or record.status == 'WAITING' %}on{% elif record.status != 'OPEN' %}past{% endif %}">{% if record.status == 'WAITING' %}Waiting{% else %}In progress{% endif %}</div>
+            <div class="{% if record.status == 'DONE' %}on{% elif record.status == 'APPROVED' %}past{% endif %}">Done</div>
+            <div class="{% if record.status == 'APPROVED' %}on{% endif %}">Approved</div>
+        </div>
+        {% endif %}
+        <div class="mx-line" style="margin-bottom:12px">
+            <span class="mx-tag {{ record.status|status_tone }}">{{ record.get_status_display }}</span>
+            <span class="mx-tag {{ record.maintenance_type|type_tone }}">{{ record.get_maintenance_type_display }}</span>
+            {% if record|card_tone == 'stop' and record.blocks_planning %}<span class="mx-tag amber">Planning blocked until Done</span>{% endif %}
+        </div>
         {% if record.proposed_solution %}<p class="mx-muted">{{ record.proposed_solution|linebreaksbr }}</p>{% endif %}
         {% if record.expected_back_at %}<p>Expected back: <strong>{{ record.expected_back_at|date:"d M Y H:i" }}</strong></p>{% endif %}
         {% if record.repair_action %}<p><strong>What was done:</strong> {{ record.repair_action }} <span class="mx-muted">({{ record.get_execution_type_display }}{% if record.labour_hours %}, {{ record.labour_hours }} h{% endif %})</span></p>{% endif %}
@@ -35,7 +45,7 @@
             {% if 'start' in actions %}
                 {% if planned %}
                 <details class="mx-do">
-                    <summary class="erp-btn erp-btn-primary mx-big">Start</summary>
+                    <summary class="erp-btn erp-btn-primary mx-big">▶ Start work</summary>
                     <form method="post" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
                         {% csrf_token %}<input type="hidden" name="action" value="start">
                         <div><strong>Will the machine be stopped?</strong><br>
@@ -49,7 +59,7 @@
                 {% else %}
                 <form method="post" action="{% url 'maintenance:record_action' record.pk %}">
                     {% csrf_token %}<input type="hidden" name="action" value="start">
-                    <button type="submit" class="erp-btn erp-btn-primary mx-big">Start</button>
+                    <button type="submit" class="erp-btn erp-btn-primary mx-big">▶ Start work</button>
                 </form>
                 {% endif %}
             {% endif %}
@@ -63,7 +73,7 @@
 
             {% if 'done' in actions %}
             <details class="mx-do">
-                <summary class="erp-btn erp-btn-primary mx-big">✓ Done</summary>
+                <summary class="erp-btn mx-good mx-big">✓ Done</summary>
                 <form method="post" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
                     {% csrf_token %}<input type="hidden" name="action" value="done">
                     <label>What did you do?<textarea name="what" rows="3" class="erp-input" required>{{ record.repair_action }}</textarea></label>
@@ -123,7 +133,7 @@
             {% if 'approve' in actions %}
             <form method="post" action="{% url 'maintenance:record_action' record.pk %}">
                 {% csrf_token %}<input type="hidden" name="action" value="approve">
-                <button type="submit" class="erp-btn erp-btn-primary mx-big">✓ Approve</button>
+                <button type="submit" class="erp-btn mx-good mx-big">✓ Approve</button>
             </form>
             {% endif %}
 
@@ -190,7 +200,7 @@
             {% if card.problem %}
             <p class="erp-alert erp-alert-danger">{{ card.request.get_status_display }} — open the request to see why.</p>
             {% else %}
-            <div class="mx-steps">{% for step in card.steps %}<span class="mx-step {% if step.done %}on{% endif %}">{{ step.label }}</span>{% endfor %}</div>
+            <div class="mx-stages">{% for step in card.steps %}<div class="{% if step.done %}past{% endif %}">{{ step.label }}</div>{% endfor %}</div>
             {% endif %}
             {% if card.procurement.po_no or card.procurement.supplier %}<div class="mx-muted">{% if card.procurement.po_no %}PO {{ card.procurement.po_no }}{% endif %} {{ card.procurement.supplier }}</div>{% endif %}
         </div>
@@ -215,10 +225,11 @@
         <h3>Details</h3>
         <form method="post" action="{% url 'maintenance:record_action' record.pk %}" class="mx-form">
             {% csrf_token %}<input type="hidden" name="action" value="areas">
-            <div><strong>Problem area</strong> <span class="mx-muted">(one or more)</span><br>
-                {% for area in areas %}<label class="mx-choice"><input type="checkbox" name="areas" value="{{ area.pk }}" {% if area.pk in chosen_areas %}checked{% endif %}> {{ area.name }}</label>{% endfor %}
+            <div><strong>Problem area</strong> <span class="mx-muted">tap all that apply</span></div>
+            <div class="mx-chips">
+                {% for area in areas %}<label class="mx-chip"><input type="checkbox" name="areas" value="{{ area.pk }}" {% if area.pk in chosen_areas %}checked{% endif %} onchange="this.form.requestSubmit()">{{ area.name }}</label>{% endfor %}
             </div>
-            <div><button type="submit" class="erp-btn erp-btn-secondary">Save area</button></div>
+            <noscript><button type="submit" class="erp-btn erp-btn-secondary">Save area</button></noscript>
         </form>
         <div class="mx-actions" style="margin-top:12px;">
             <form method="post" action="{% url 'maintenance:record_action' record.pk %}" style="display:flex; gap:8px; align-items:end;">
@@ -253,7 +264,7 @@
             <input type="text" name="note" class="erp-input" placeholder="Add a comment" required>
             <button type="submit" class="erp-btn erp-btn-secondary">Add</button>
         </form>
-        <ul style="margin:0; padding-left:18px;">
+        <ul class="mx-log">
             {% for entry in activity_log %}
             <li><span class="mx-muted">{{ entry.created_at|date:"d M H:i" }} · {% if entry.actor %}{{ entry.actor.get_full_name|default:entry.actor.username }}{% else %}System{% endif %}</span>
                 — {{ entry.action }}{% if entry.note %}: {{ entry.note }}{% endif %}</li>
