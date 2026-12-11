@@ -25,6 +25,21 @@ def _stock(job):
     return int(pj.stock_qty or 0) if pj else 0
 
 
+def print_ups(job):
+    """Ups at which a NEW printing entry on this card will be counted.
+
+    The lead card of a combined (merge) layout only owns part of each sheet: the
+    split signal stamps its entries with that share, not the card's own ups.
+    """
+    pj = job.planning_job if job.planning_job_id else None
+    group = pj.active_merge_group if pj else None
+    if group and group.lead_job_id == pj.id:
+        item = group.items.filter(planning_job_id=pj.id).first()
+        if item and item.allocated_ups:
+            return int(item.allocated_ups)
+    return int(job.ups or 0)
+
+
 def describe(job, dispatched_qty, last_dispatch, accepted_gap=None):
     """Variance figures for one job (all in pcs), or None when there is no gap."""
     ppu = max(1, int(job.pcs_per_unit or 1))
@@ -36,7 +51,7 @@ def describe(job, dispatched_qty, last_dispatch, accepted_gap=None):
         return None
     printed = int(job.total_printed_pcs or 0) if job.is_print_job else 0
     missing_print = max(0, dispatched - stock - printed) if job.is_print_job else 0
-    ups = int(job.ups or 0)
+    ups = print_ups(job) if missing_print else int(job.ups or 0)
     return {
         'job': job,
         'order_qty': job.order_qty,
@@ -46,6 +61,8 @@ def describe(job, dispatched_qty, last_dispatch, accepted_gap=None):
         'stock': stock,
         'gap': gap,
         'logged_waste': int(job.total_sorting_waste_pcs or 0),
+        'print_ups': ups,
+        'combined_layout': bool(missing_print) and ups != int(job.ups or 0),
         'missing_print_pcs': missing_print,
         'missing_print_sheets': math.ceil(missing_print / ups) if (missing_print and ups) else 0,
         'last_dispatch': last_dispatch,

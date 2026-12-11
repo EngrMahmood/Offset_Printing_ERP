@@ -19,7 +19,7 @@
             {% if job.is_print_job %}
             <h4>1. Printing (log first &mdash; packing is capped at printed pcs)</h4>
             <label>Missing good sheets <input type="number" min="0" name="print_sheets" value="{{ post.print_sheets|default:row.missing_print_sheets }}"></label>
-            <span class="erp-muted">({{ row.missing_print_pcs|intcomma }} pcs at {{ job.ups }} ups)</span>
+            <span class="erp-muted">({{ row.missing_print_pcs|intcomma }} pcs at {{ row.print_ups }} ups{% if row.combined_layout %} &mdash; combined layout: this job gets {{ row.print_ups }} of the ups on each sheet, not the job card's {{ job.ups }}{% endif %})</span>
             <label>Shift <select name="print_shift"><option value="A">Shift A</option><option value="B">Shift B</option></select></label>
             <label>Machine <select name="machine"><option value="">-</option>{% for m in machines %}<option value="{{ m.id }}">{{ m }}</option>{% endfor %}</select></label>
             <label>Operator <select name="operator"><option value="">-</option>{% for o in operators %}<option value="{{ o.id }}">{{ o }}</option>{% endfor %}</select></label>

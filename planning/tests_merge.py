@@ -358,6 +358,31 @@ class MergeDownstreamTests(TestCase):
         group.refresh_from_db()
         self.assertEqual(group.status, 'cancelled')
 
+    def test_variance_fix_counts_lead_sheets_at_layout_ups(self):
+        """The Fix form must size the missing sheets at the lead's share of the sheet (2),
+        not the job card's ups (4), so the packing limit grows enough for the correction."""
+        from datetime import date
+        from core import variance
+        from core.models import Dispatch, JobCard, Production, Sorter
+        group, jobs = self._accept_group()
+        cards = {job.id: make_card(job) for job in jobs}
+        card = cards[group.lead_job.id]
+        sorter = Sorter.objects.create(name='S1')
+        Production.objects.create(job_card=card, entry_type='printing', date='2026-07-21', shift='A', output_sheets=4900)
+        Production.objects.create(job_card=card, entry_type='packing', date='2026-07-22', shift='A',
+                                  packing_qty=9800, sorter=sorter)
+        JobCard.objects.filter(pk=card.pk).update(status='in_production')
+        card = JobCard.objects.get(pk=card.pk)
+        Dispatch.objects.create(job_card=card, dc_no='DC-M', dispatch_date=date(2026, 7, 23),
+                                dispatch_qty=card.order_qty, created_by=self.user)
+        card = JobCard.objects.get(pk=card.pk)
+        row = variance.variance_for_job(card)
+        self.assertEqual((row['print_ups'], row['missing_print_sheets']), (2, 100))
+        self.assertTrue(row['combined_layout'])
+        variance.record_correction(card, self.user, entry_date=date(2026, 7, 23), reason='extra printed',
+                                   print_sheets=row['missing_print_sheets'], pack_qty=row['gap'], sorter=sorter)
+        self.assertIsNone(variance.variance_for_job(JobCard.objects.get(pk=card.pk)))
+
     def test_printing_split_to_member_cards(self):
         from core.models import JobCard, Production
         group, jobs = self._accept_group()
