@@ -2180,6 +2180,7 @@ class PrintingCompletionRequest(models.Model):
         ('pending', 'Pending Review'),
         ('approved', 'Approved'),
         ('rejected', 'Rejected'),
+        ('withdrawn', 'Not needed (completed by rule)'),
     ]
 
     job_card = models.ForeignKey('JobCard', on_delete=models.CASCADE, related_name='printing_completion_requests')

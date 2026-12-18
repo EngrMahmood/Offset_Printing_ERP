@@ -377,3 +377,59 @@ class ProductionApprovalsInboxTests(TestCase):
         self.assertNotIn('Printing Approvals', html)
         self.assertNotIn('Override Requests', html)
         self.assertIn('2 waiting', html)                                                          # one edit override + one printing completion
+
+
+class SettlePendingRequestTests(CompletedEntryGuardTests):
+    """A request raised while the job was a few sheets short is closed by itself once a correction
+    (e.g. the waste sheets of an earlier entry) means every planned sheet is used."""
+
+    def test_correction_that_uses_every_sheet_withdraws_the_request(self):
+        earlier = Production.objects.create(
+            job_card=self.card, entry_type='printing', date='2026-10-27', shift='A', print_pass_number=1,
+            output_sheets=100, waste_sheets=0, impressions=100, status='in_progress', created_by=self.supervisor,
+        )
+        last = self.entry(100, waste=0)                         # 200 of 260 sheets, 800 of 1,000 pcs
+        request = guard_completed_entry(self.card, last, self.supervisor, 'f')
+        self.assertEqual(request.status, 'pending')
+        last.refresh_from_db()
+        self.assertEqual(last.status, 'in_progress')
+
+        earlier.waste_sheets = 60                                # the missed waste is entered: 260 of 260 sheets
+        earlier.save()
+        self.assertIsNone(guard_completed_entry(self.card, earlier, self.supervisor, ''))
+
+        request.refresh_from_db()
+        last.refresh_from_db()
+        self.assertEqual(request.status, 'withdrawn')
+        self.assertEqual(last.status, 'completed')
+        self.assertTrue(printing_completion_status(self.card)['complete'])
+        self.assertEqual(PrintingCompletionRequest.objects.filter(status='pending').count(), 0)
+
+    def test_request_stays_pending_while_the_job_is_still_short(self):
+        earlier = Production.objects.create(
+            job_card=self.card, entry_type='printing', date='2026-10-27', shift='A', print_pass_number=1,
+            output_sheets=100, waste_sheets=0, impressions=100, status='in_progress', created_by=self.supervisor,
+        )
+        request = guard_completed_entry(self.card, self.entry(100, waste=0), self.supervisor, 'f')
+        earlier.waste_sheets = 5
+        earlier.save()
+        guard_completed_entry(self.card, earlier, self.supervisor, '')
+        request.refresh_from_db()
+        self.assertEqual(request.status, 'pending')
+
+
+class StockCountsTowardPrintingTests(CompletedEntryGuardTests):
+    def test_stock_is_part_of_what_covers_the_order(self):
+        self.card.planning_job.stock_qty = 600
+        self.card.planning_job.save()
+        entry = self.entry(100, waste=2)                 # 400 printed + 600 stock = the whole 1,000 pcs order
+        status = printing_completion_status(self.card)
+        self.assertEqual((status['complete'], status['rule'], status['shortfall_pcs']), (True, 'order_qty', 0))
+        self.assertEqual(pending_printing_pcs(self.card), 0)
+        self.assertIsNone(guard_completed_entry(self.card, entry, self.supervisor, ''))
+
+    def test_only_the_part_neither_press_nor_stock_covers_is_still_owed(self):
+        self.card.planning_job.stock_qty = 300
+        self.card.planning_job.save()
+        self.entry(100, waste=2, status='in_progress')   # 400 + 300 of 1,000
+        self.assertEqual(pending_printing_pcs(self.card), 300)

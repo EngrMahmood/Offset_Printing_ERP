@@ -9,6 +9,7 @@ from django.db.models import Prefetch, Q, Sum
 from core.machine_routing import color_class
 from core.models import JOB_CARD_PRODUCTION_CONTINUE_STATUSES, JobCard, Production
 from core.services import compute_planned_minutes
+from production.printing_completion import pending_printing_pcs
 from production.printing_pass_helpers import (
     build_pass_tracking_info,
     effective_print_pass_number,
@@ -188,8 +189,8 @@ def build_printing_job_card_maps(job_cards, edit_record=None):
             'order_qty': f'{job_card.order_qty:,}',
             'required_sheets': f'{int(job_card.total_sheet_quantity_display or 0):,}',
             'produced_qty': f'{int(job_card.total_production_pcs or 0):,}',
-            'remaining_qty': f'{max(0, job_card.order_qty - (job_card.total_production_pcs or 0)):,}',
-            'remaining_display': f'{max(0, job_card.order_qty - (job_card.total_production_pcs or 0)):,}',
+            'remaining_qty': f'{pending_printing_pcs(job_card):,}',
+            'remaining_display': f'{pending_printing_pcs(job_card):,}',
             'due_date': (
                 job_card.planning_job.delivery_date.strftime('%Y-%m-%d')
                 if job_card.planning_job and job_card.planning_job.delivery_date else '-'

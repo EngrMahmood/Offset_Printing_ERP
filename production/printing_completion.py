@@ -36,12 +36,16 @@ def printing_completion_status(job_card, approved_job_ids=None) -> dict:
 
     order_pcs = int(job_card.order_qty_pcs or 0)
     printed_pcs = int(job_card.total_printed_pcs or 0)
-    shortfall = max(order_pcs - printed_pcs, 0)
+    # Stock already on hand for the job (PlanningJob.stock_qty) is part of the order's supply: only what
+    # neither the press nor the stock covers is still owed to printing.
+    stock_pcs = int((job_card.planning_job.stock_qty if job_card.planning_job_id else 0) or 0)
+    covered_pcs = printed_pcs + stock_pcs
+    shortfall = max(order_pcs - covered_pcs, 0)
     good = sum(p.output_sheets or 0 for p in printing)
     sheets_used = sum(p.standalone_total_sheets for p in printing)
     planned = int(job_card.total_sheets_planned or 0)
     tolerance_pct = float(job_card.production_tolerance_percent or 0)
-    within_tolerance = order_pcs > 0 and printed_pcs >= order_pcs * (1 - tolerance_pct / 100.0)
+    within_tolerance = order_pcs > 0 and covered_pcs >= order_pcs * (1 - tolerance_pct / 100.0)
     marked_completed = any(p.status == 'completed' for p in final_entries)
     if approved_job_ids is not None:
         approved = job_card.pk in approved_job_ids
@@ -50,7 +54,7 @@ def printing_completion_status(job_card, approved_job_ids=None) -> dict:
 
     rule = None
     if final_entries and order_pcs > 0:
-        if printed_pcs >= order_pcs:
+        if covered_pcs >= order_pcs:
             rule = 'order_qty'
         elif planned > 0 and sheets_used >= planned:
             rule = 'sheets_used'
@@ -66,6 +70,7 @@ def printing_completion_status(job_card, approved_job_ids=None) -> dict:
         'final_pass_started': bool(final_entries),
         'order_pcs': order_pcs,
         'printed_pcs': printed_pcs,
+        'stock_pcs': stock_pcs,
         'shortfall_pcs': shortfall,
         'shortfall_pct': round(shortfall * 100.0 / order_pcs, 2) if order_pcs else 0.0,
         'good_sheets': good,
@@ -94,10 +99,37 @@ def approved_completion_job_ids() -> set:
 
 def shortfall_message(status: dict) -> str:
     return (
-        f"Printing is not finished: {status['printed_pcs']:,} of {status['order_pcs']:,} pcs printed "
+        f"Printing is not finished: {status['printed_pcs']:,} pcs printed + {status['stock_pcs']:,} in stock of {status['order_pcs']:,} pcs ordered "
         f"({status['shortfall_pcs']:,} pcs / {status['shortfall_pct']}% short, tolerance {status['tolerance_pct']:g}%), "
         f"and only {status['sheets_used']:,} of {status['planned_sheets']:,} planned sheets are used."
     )
+
+
+def settle_pending_requests(job_card):
+    """Withdraw a manager request the job no longer needs.
+
+    A request is raised when a supervisor marks the last pass completed while the job is still short. If a
+    correction then makes the job complete by the rules (for example the waste sheets of an earlier entry are
+    entered and every planned sheet is now used), nobody needs to approve anything: the request is closed as
+    withdrawn and the entry it was raised for becomes completed. Returns the number of requests closed."""
+    pending = list(PrintingCompletionRequest.objects.filter(job_card=job_card, status='pending'))
+    if not pending:
+        return 0
+    status = printing_completion_status(job_card)
+    if not status['complete']:
+        return 0
+    from django.utils import timezone
+    from core.models import Production
+
+    note = f"Not needed: printing is now complete ({status['rule_label']}). Closed automatically."
+    for request in pending:
+        request.status = 'withdrawn'
+        request.review_note = note
+        request.reviewed_at = timezone.now()
+        request.save(update_fields=['status', 'review_note', 'reviewed_at'])
+        if request.production_id:
+            Production.objects.filter(pk=request.production_id, is_active=True).update(status='completed')
+    return len(pending)
 
 
 def guard_completed_entry(job_card, entry, user, reason):
@@ -109,6 +141,8 @@ def guard_completed_entry(job_card, entry, user, reason):
     queued for the Production Manager. Returns that request, or None when the completion stood."""
     from production.printing_pass_helpers import get_job_card_pass_count
 
+    if entry.entry_type == 'printing':
+        settle_pending_requests(job_card)
     if entry.entry_type != 'printing' or entry.status != 'completed' or entry.merge_parent_id:
         return None
     # Only the final pass can finish a job; an intermediate pass marked completed is just that pass done.
