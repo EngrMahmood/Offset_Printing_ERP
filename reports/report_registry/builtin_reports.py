@@ -373,6 +373,25 @@ registry.register(
 
 registry.register(
     ReportDefinition(
+        slug='plate-report',
+        title='Plate Report',
+        description='Plates made per day, week or month, split GTO / SM 74 / other, by machine, with replacement plates and requests still waiting. Downloadable as Excel.',
+        department='printing_plates',
+        permissions=('core.view_reports',),
+        filters=(),
+        supported_exports=(),
+        supported_charts=(),
+        drilldown_support=False,
+        cache_timeout=30,
+        icon='fa-chart-column',
+        category='execution',
+        navigation_group='operations',
+        executor=lambda request, filters: {},
+    )
+)
+
+registry.register(
+    ReportDefinition(
         slug='plates-pending',
         title='Plates Pending',
         description='Open plate requests (draft / sent to vendor / received) with vendor name and days pending.',

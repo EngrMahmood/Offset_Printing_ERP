@@ -168,3 +168,43 @@ def plate_report_workbook(report):
         by_machine.append([r['machine'], FAMILY_LABELS[r['family']], r['total'], r['sets'], r['replacement'], r['requests']])
     by_machine.column_dimensions['A'].width = 28
     return wb
+
+
+def _date_param(raw, default):
+    try:
+        return date.fromisoformat((raw or '').strip())
+    except ValueError:
+        return default
+
+
+def report_from_request(request):
+    """The report for the page's filters (from, to, grain, basis, machine). Bad values fall back to the defaults."""
+    today = timezone.localdate()
+    params = request.GET
+    date_to = _date_param(params.get('to'), today)
+    date_from = _date_param(params.get('from'), date_to - timedelta(days=29))
+    if date_from > date_to:
+        date_from, date_to = date_to, date_from
+    machine_id = params.get('machine') if (params.get('machine') or '').isdigit() else None
+    return build_plate_report(date_from, date_to, params.get('basis', 'received'), params.get('grain', 'daily'), machine_id), machine_id
+
+
+def plate_report_page_context(request):
+    from core.models import Machine
+
+    report, machine_id = report_from_request(request)
+    today = timezone.localdate()
+    return {
+        'report': report,
+        'basis_options': [(key, value[1]) for key, value in BASIS_FIELDS.items()],
+        'grain_options': list(GRAINS.items()),
+        'machines': Machine.objects.filter(machine_type='offset_printing', is_active=True).order_by('name'),
+        'machine_id': machine_id or '',
+        'quick_ranges': [
+            ('Today', today, today),
+            ('Last 7 days', today - timedelta(days=6), today),
+            ('Last 30 days', today - timedelta(days=29), today),
+            ('This month', today.replace(day=1), today),
+            ('Last 90 days', today - timedelta(days=89), today),
+        ],
+    }

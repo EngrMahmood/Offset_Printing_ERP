@@ -940,7 +940,7 @@ class PlateReportTests(TestCase):
     def setUp(self):
         from datetime import datetime, timezone as dt_tz
         from core.models import Machine
-        self.user = get_user_model().objects.create_user('plate_admin', password='pw12345678')
+        self.user = get_user_model().objects.create_superuser('plate_admin', 'a@example.com', 'pw12345678')
         from core.models import Permission, UserPermissionOverride
         for code in ('action.view_plate_queue',):           # access control has no seed data in a fresh test database
             permission, _ = Permission.objects.get_or_create(code=code, defaults={'name': code})
@@ -992,15 +992,30 @@ class PlateReportTests(TestCase):
         report = build_plate_report(date(2026, 12, 1), date(2026, 12, 31))
         self.assertEqual((report['totals']['sm74'], report['totals']['gto']), (6, 0))
 
-    def test_page_and_excel_export(self):
+    def test_page_and_excel_export_live_under_reports(self):
         self.plate(self.gto, 4, self.at(2026, 12, 7))
         self.client.force_login(self.user)
-        page = self.client.get(reverse('printing_plates:report'), {'from': '2026-12-01', 'to': '2026-12-31', 'grain': 'weekly'})
+        url = reverse('reports:plate_report')
+        page = self.client.get(url, {'from': '2026-12-01', 'to': '2026-12-31', 'grain': 'weekly'})
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, 'Plate Report')
-        export = self.client.get(reverse('printing_plates:report'), {'from': '2026-12-01', 'to': '2026-12-31', 'export': 'xlsx'})
+        export = self.client.get(url, {'from': '2026-12-01', 'to': '2026-12-31', 'export': 'xlsx'})
         self.assertEqual(export.status_code, 200)
         self.assertIn('spreadsheetml', export['Content-Type'])
+        self.assertIn('attachment', export['Content-Disposition'])
+
+    def test_old_printing_plates_address_forwards_to_reports_keeping_the_filters(self):
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('printing_plates:report'), {'grain': 'monthly', 'from': '2026-07-01'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response['Location'], reverse('reports:plate_report') + '?grain=monthly&from=2026-07-01')
+
+    def test_report_is_listed_in_the_reports_registry_and_blocked_without_access(self):
+        from reports.report_registry import registry
+        self.assertIsNotNone(registry.get('plate-report'))
+        nobody = get_user_model().objects.create_user('nobody_plates', password='pw12345678')
+        self.client.force_login(nobody)
+        self.assertEqual(self.client.get(reverse('reports:plate_report')).status_code, 403)
 
 
 class PlateReportWaitingTests(PlateReportTests):

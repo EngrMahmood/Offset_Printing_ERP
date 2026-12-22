@@ -76,6 +76,23 @@ def daily_dispatch_report_excel(request):
     return response
 
 
+def plate_report_page(request):
+    """Plate Report: plates made per day / week / month, split GTO vs SM 74, with an Excel download."""
+    from printing_plates.reporting import plate_report_page_context, plate_report_workbook, report_from_request
+
+    if not request.user.is_authenticated:
+        return redirect('login')
+    if not _report_allowed(request, 'plate-report'):
+        return HttpResponseForbidden("You don't have access to this report.")
+    if request.GET.get('export') == 'xlsx':
+        report, _ = report_from_request(request)
+        response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response['Content-Disposition'] = f'attachment; filename="plates_{report["grain"]}_{report["date_from"]}_{report["date_to"]}.xlsx"'
+        plate_report_workbook(report).save(response)
+        return response
+    return render(request, 'printing_plates/plate_report.html', plate_report_page_context(request))
+
+
 def _report_allowed(request, slug):
     from reports.report_engine.engine import _has_access
 

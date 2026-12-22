@@ -286,6 +286,10 @@
            class="erp-subnav-link {% if url == 'daily_dispatch_report' %}is-active{% endif %}">
             Daily Packing &amp; Dispatch
         </a>
+        <a href="{% url 'reports:plate_report' %}"
+           class="erp-subnav-link {% if url == 'plate_report' %}is-active{% endif %}">
+            Plate Report
+        </a>
         <a href="{% url 'reports:detail' 'sku-history' %}"
            class="erp-subnav-link {% if url == 'detail' and request.resolver_match.kwargs.report_type == 'sku-history' %}is-active{% endif %}">
             SKU History
@@ -590,10 +594,6 @@
         <a href="{% url 'printing_plates:request_list' %}"
            class="erp-subnav-link {% if url == 'request_list' %}is-active{% endif %}">
             <i class="far fa-file-alt"></i> All Requests
-        </a>
-        <a href="{% url 'printing_plates:report' %}"
-           class="erp-subnav-link {% if url == 'report' %}is-active{% endif %}">
-            <i class="fas fa-chart-column"></i> Plate Report
         </a>
         <a href="{% url 'printing_plates:merged_list' %}"
            class="erp-subnav-link {% if url == 'merged_list' %}is-active{% endif %}">
