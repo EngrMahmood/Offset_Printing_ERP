@@ -14,6 +14,10 @@ def get_system_calculated_status_name(job_card):
     """
     Calculates the system WIP status strictly from logged data (production/dispatch entries).
     """
+    # 0. A completed or closed job is Completed, whatever its dispatch % (a short-closed job never reaches 100%).
+    if job_card.workflow_status in ('completed', 'closed'):
+        return 'Completed'
+
     # 1. Dispatch check
     dispatches = Dispatch.objects.filter(job_card=job_card, is_active=True)
     total_dispatched = dispatches.aggregate(total=Sum('dispatch_qty'))['total'] or 0

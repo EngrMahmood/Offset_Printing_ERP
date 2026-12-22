@@ -934,3 +934,83 @@ class ReleaseBlockedByOpenPlateRequestTests(TestCase):
         release_to_production(self.job_card, actor=self.admin)
         self.job_card.refresh_from_db()
         self.assertEqual(self.job_card.workflow_status, 'released')
+
+
+class PlateReportTests(TestCase):
+    def setUp(self):
+        from datetime import datetime, timezone as dt_tz
+        from core.models import Machine
+        self.user = get_user_model().objects.create_user('plate_admin', password='pw12345678')
+        from core.models import Permission, UserPermissionOverride
+        for code in ('action.view_plate_queue',):           # access control has no seed data in a fresh test database
+            permission, _ = Permission.objects.get_or_create(code=code, defaults={'name': code})
+            UserPermissionOverride.objects.get_or_create(user=self.user, permission=permission, defaults={'granted': True})
+        self.gto = Machine.objects.create(name='GTO 1A', machine_type='offset_printing', machine_group_code='GTO1')
+        self.sm = Machine.objects.create(name='SM 74', machine_type='offset_printing', machine_group_code='SM74')
+        self.at = lambda y, m, d: datetime(y, m, d, 9, 0, tzinfo=dt_tz.utc)
+
+    def plate(self, machine, qty, received, **extra):
+        return PlateRequest.objects.create(
+            machine=machine, plate_quantity=qty, sets_required=1, status=PlateRequest.STATUS_AVAILABLE,
+            requested_at=received, received_at=received, **extra,
+        )
+
+    def test_daily_weekly_monthly_split_gto_and_sm74(self):
+        from datetime import date
+        from .reporting import build_plate_report
+        self.plate(self.gto, 4, self.at(2026, 12, 7))                  # Monday
+        self.plate(self.sm, 5, self.at(2026, 12, 8))
+        self.plate(self.gto, 3, self.at(2026, 12, 15), source=PlateRequest.SOURCE_REPLACEMENT)
+        daily = build_plate_report(date(2026, 12, 7), date(2026, 12, 15), grain='daily')
+        self.assertEqual((daily['totals']['gto'], daily['totals']['sm74'], daily['totals']['total']), (7, 5, 12))
+        self.assertEqual(daily['totals']['replacement'], 3)
+        self.assertEqual(len(daily['rows']), 9)                         # quiet days are listed as 0
+        weekly = build_plate_report(date(2026, 12, 7), date(2026, 12, 20), grain='weekly')
+        self.assertEqual([r['total'] for r in weekly['rows']], [9, 3])
+        monthly = build_plate_report(date(2026, 12, 1), date(2026, 12, 31), grain='monthly')
+        self.assertEqual([r['total'] for r in monthly['rows']], [12])
+
+    def test_archived_and_out_of_range_are_left_out(self):
+        from datetime import date
+        from .reporting import build_plate_report
+        self.plate(self.gto, 4, self.at(2026, 12, 7), )
+        cancelled = self.plate(self.gto, 9, self.at(2026, 12, 7))
+        cancelled.status = PlateRequest.STATUS_ARCHIVED
+        cancelled.save()
+        self.plate(self.gto, 8, self.at(2026, 11, 1))
+        report = build_plate_report(date(2026, 12, 1), date(2026, 12, 31))
+        self.assertEqual(report['totals']['total'], 4)
+
+    def test_request_without_machine_uses_the_planning_job_text(self):
+        from datetime import date
+        from planning.tests_merge import make_job
+        from .reporting import build_plate_report
+        job = make_job('PL1', 100, sku='SKU-PL')
+        job.machine_name = 'SM 74'
+        job.save()
+        self.plate(None, 6, self.at(2026, 12, 7), planning_job=job)
+        report = build_plate_report(date(2026, 12, 1), date(2026, 12, 31))
+        self.assertEqual((report['totals']['sm74'], report['totals']['gto']), (6, 0))
+
+    def test_page_and_excel_export(self):
+        self.plate(self.gto, 4, self.at(2026, 12, 7))
+        self.client.force_login(self.user)
+        page = self.client.get(reverse('printing_plates:report'), {'from': '2026-12-01', 'to': '2026-12-31', 'grain': 'weekly'})
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'Plate Report')
+        export = self.client.get(reverse('printing_plates:report'), {'from': '2026-12-01', 'to': '2026-12-31', 'export': 'xlsx'})
+        self.assertEqual(export.status_code, 200)
+        self.assertIn('spreadsheetml', export['Content-Type'])
+
+
+class PlateReportWaitingTests(PlateReportTests):
+    def test_waiting_counts_requests_planning_sent_that_are_not_back_yet(self):
+        from datetime import date
+        from .reporting import build_plate_report
+        PlateRequest.objects.create(machine=self.gto, status=PlateRequest.STATUS_DRAFT, requested_at=self.at(2026, 12, 20))
+        PlateRequest.objects.create(machine=self.sm, plate_quantity=4, status=PlateRequest.STATUS_SENT,
+                                    requested_at=self.at(2026, 12, 20), sent_at=self.at(2026, 12, 21))
+        self.plate(self.gto, 4, self.at(2026, 12, 7))
+        report = build_plate_report(date(2026, 12, 1), date(2026, 12, 31))
+        self.assertEqual((report['waiting_draft'], report['waiting_sent'], report['waiting_total']), (1, 1, 2))
+        self.assertEqual(report['totals']['total'], 4)

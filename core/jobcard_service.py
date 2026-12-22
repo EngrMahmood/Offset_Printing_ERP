@@ -495,6 +495,13 @@ def transition_job_card_status(job_card: JobCard, target_status, actor=None, rea
             before_status=before_status,
             extra_message=reason,
         )
+        if target_status in ('completed', 'closed'):
+            # A finished job reads Completed on the WIP board. A status a supervisor set by hand earlier (Cutting,
+            # UV Coating ...) is a manual override that auto-updates never replace, so it would otherwise stay
+            # on the closed job for good and make it look unfinished.
+            from production.wip_service import update_wip_status_for_job
+
+            update_wip_status_for_job(job_card, 'Completed', user=actor, is_manual=False, force=True)
         if not _system_cascade:
             _cascade_to_child_forms(job_card, target_status, before_status, actor)
             _follow_merge_group(job_card, target_status, before_status, actor)

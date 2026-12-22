@@ -1,0 +1,95 @@
+{% extends 'theme/base.html' %}
+
+{% block title %}Printing Plates - Plate Report{% endblock %}
+
+{% block content %}
+<style>
+  .pr-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:14px; }
+  .pr-kpi { background:#fff; border:1px solid rgba(115,115,115,.12); border-radius:10px; padding:14px 16px; border-top:4px solid #6f42c1; }
+  .pr-kpi.gto { border-top-color:#2563eb; } .pr-kpi.sm { border-top-color:#ea7a1a; } .pr-kpi.wait { border-top-color:#d4a017; } .pr-kpi.rep { border-top-color:#c0392b; }
+  .pr-kpi .n { font-size:1.7rem; font-weight:700; line-height:1.1; color:#1f2937; }
+  .pr-kpi .l { font-size:.78rem; color:#6b7280; margin-top:2px; }
+  .pr-chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .pr-chip { padding:5px 12px; border-radius:999px; border:1px solid #d6dbe3; background:#fff; color:#374151; font-size:.82rem; text-decoration:none; }
+  .pr-chip:hover { background:#f4f0fa; }
+  .pr-filter { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:14px; }
+  .pr-filter label { display:block; font-size:.75rem; color:#6b7280; margin-bottom:2px; }
+  .pr-bar { display:flex; height:14px; border-radius:7px; overflow:hidden; background:#f1f3f6; min-width:140px; }
+  .pr-bar i { display:block; height:100%; }
+  .b-gto { background:#2563eb; } .b-sm { background:#ea7a1a; } .b-oth { background:#9aa3b2; }
+  .pr-legend { display:flex; gap:14px; font-size:.78rem; color:#4b5563; margin:6px 0 10px; }
+  .pr-legend span::before { content:''; display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .pr-legend .g::before { background:#2563eb; } .pr-legend .s::before { background:#ea7a1a; } .pr-legend .o::before { background:#9aa3b2; }
+  .pr-table td.num, .pr-table th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .pr-table tr.zero td { color:#a0a7b4; }
+  .pr-table tfoot td { font-weight:700; background:#f8f9fb; }
+</style>
+<div class="erp-page-stack">
+  <section class="erp-section-shell">
+    <div class="erp-card-header">
+      <h2>Plate Report</h2>
+      <p>How many plates are being made, by {{ report.grain }} period and by press. Dated by: <strong>{{ report.basis_label }}</strong>. Cancelled (archived) requests are not counted.</p>
+    </div>
+
+    <div class="pr-chips">
+      {% for label, d1, d2 in quick_ranges %}
+        <a class="pr-chip" href="?from={{ d1|date:'Y-m-d' }}&to={{ d2|date:'Y-m-d' }}&grain={{ report.grain }}&basis={{ report.basis }}&machine={{ machine_id }}">{{ label }}</a>
+      {% endfor %}
+    </div>
+
+    <form method="get" class="pr-filter">
+      <div><label>From</label><input type="date" name="from" value="{{ report.date_from|date:'Y-m-d' }}" class="erp-input"></div>
+      <div><label>To</label><input type="date" name="to" value="{{ report.date_to|date:'Y-m-d' }}" class="erp-input"></div>
+      <div><label>Show</label>
+        <select name="grain" class="erp-input">{% for key, name in grain_options %}<option value="{{ key }}" {% if key == report.grain %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+      <div><label>Date plates by</label>
+        <select name="basis" class="erp-input">{% for key, name in basis_options %}<option value="{{ key }}" {% if key == report.basis %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+      <div><label>Machine</label>
+        <select name="machine" class="erp-input"><option value="">All machines</option>{% for m in machines %}<option value="{{ m.id }}" {% if m.id|stringformat:"s" == machine_id %}selected{% endif %}>{{ m.name }}</option>{% endfor %}</select></div>
+      <div><button type="submit" class="erp-btn erp-btn-primary">Apply</button>
+        <a class="erp-btn erp-btn-secondary" href="?from={{ report.date_from|date:'Y-m-d' }}&to={{ report.date_to|date:'Y-m-d' }}&grain={{ report.grain }}&basis={{ report.basis }}&machine={{ machine_id }}&export=xlsx"><i class="fas fa-file-excel"></i> Excel</a></div>
+    </form>
+
+    <div class="pr-kpis">
+      <div class="pr-kpi"><div class="n">{{ report.totals.total }}</div><div class="l">Plates, {{ report.days }} day{{ report.days|pluralize }} ({{ report.totals.requests }} requests)</div></div>
+      <div class="pr-kpi gto"><div class="n">{{ report.totals.gto }}</div><div class="l">GTO plates</div></div>
+      <div class="pr-kpi sm"><div class="n">{{ report.totals.sm74 }}</div><div class="l">SM 74 plates</div></div>
+      <div class="pr-kpi"><div class="n">{{ report.avg_per_day }}</div><div class="l">Average plates per day</div></div>
+      <div class="pr-kpi wait"><div class="n">{{ report.waiting_total }}</div><div class="l">Waiting now: {{ report.waiting_draft }} with designer, {{ report.waiting_sent }} at vendor</div></div>
+      <div class="pr-kpi rep"><div class="n">{{ report.totals.replacement }}</div><div class="l">Replacement plates ({{ report.replacement_pct }}%)</div></div>
+    </div>
+
+    <div class="pr-legend"><span class="g">GTO</span><span class="s">SM 74</span><span class="o">Other</span></div>
+    <div class="erp-table-scroll">
+      <table class="erp-table erp-table-dense pr-table">
+        <thead><tr><th>Period</th><th class="num">GTO</th><th class="num">SM 74</th><th class="num">Other</th><th class="num">Total plates</th><th class="num">Replacement</th><th class="num">Requests</th><th>Share</th></tr></thead>
+        <tbody>
+        {% for r in report.rows %}
+          <tr class="{% if not r.total %}zero{% endif %}">
+            <td>{{ r.label }}</td><td class="num">{{ r.gto }}</td><td class="num">{{ r.sm74 }}</td><td class="num">{{ r.other }}</td>
+            <td class="num"><strong>{{ r.total }}</strong></td><td class="num">{{ r.replacement }}</td><td class="num">{{ r.requests }}</td>
+            <td><div class="pr-bar"><i class="b-gto" style="width:{{ r.bar.gto }}%"></i><i class="b-sm" style="width:{{ r.bar.sm74 }}%"></i><i class="b-oth" style="width:{{ r.bar.other }}%"></i></div></td>
+          </tr>
+        {% empty %}<tr><td colspan="8">No periods in this range.</td></tr>{% endfor %}
+        </tbody>
+        <tfoot><tr><td>Total</td><td class="num">{{ report.totals.gto }}</td><td class="num">{{ report.totals.sm74 }}</td><td class="num">{{ report.totals.other }}</td><td class="num">{{ report.totals.total }}</td><td class="num">{{ report.totals.replacement }}</td><td class="num">{{ report.totals.requests }}</td><td></td></tr></tfoot>
+      </table>
+    </div>
+  </section>
+
+  <section class="erp-section-shell">
+    <div class="erp-card-header"><h2>By machine</h2><p>Same period, one row per press.</p></div>
+    <div class="erp-table-scroll">
+      <table class="erp-table erp-table-dense pr-table">
+        <thead><tr><th>Machine</th><th>Press</th><th class="num">Plates</th><th class="num">Sets</th><th class="num">Replacement plates</th><th class="num">Requests</th></tr></thead>
+        <tbody>
+        {% for m in report.machine_rows %}
+          <tr><td>{{ m.machine }}</td><td>{{ m.family_label }}</td><td class="num"><strong>{{ m.total }}</strong></td><td class="num">{{ m.sets }}</td><td class="num">{{ m.replacement }}</td><td class="num">{{ m.requests }}</td></tr>
+        {% empty %}<tr><td colspan="6">No plates in this range.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if report.no_quantity %}<p class="erp-muted" style="margin-top:8px;">{{ report.no_quantity }} request{{ report.no_quantity|pluralize }} in this range have no plate quantity entered and count as 0 plates.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

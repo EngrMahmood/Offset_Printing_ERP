@@ -7,6 +7,7 @@ app_name = 'printing_plates'
 urlpatterns = [
     path('', views.PlateDashboardView.as_view(), name='dashboard'),
     path('requests/', views.PlateRequestListView.as_view(), name='request_list'),
+    path('report/', views.PlateReportView.as_view(), name='report'),
     path('queue/', views.PlateQueueView.as_view(), name='queue'),
     path('sent/', views.PlateSentListView.as_view(), name='sent_list'),
     path('received/', views.PlateReceivedListView.as_view(), name='received_list'),

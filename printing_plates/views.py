@@ -3,6 +3,7 @@ from django.db.models import Q
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.contrib import messages
+from django.http import HttpResponse
 from django.views.generic import ListView, DetailView, CreateView, TemplateView
 
 from planning.models import PlanningJob
@@ -953,4 +954,67 @@ class PlatesOnHoldListView(LoginRequiredMixin, GraphicsDesignerAccessMixin, List
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['q'] = (self.request.GET.get('q') or '').strip()
+        return context
+
+
+class PlateReportView(LoginRequiredMixin, GraphicsDesignerAccessMixin, TemplateView):
+    """Plates made per day / week / month, split GTO vs SM 74, with an Excel download."""
+    template_name = 'printing_plates/plate_report.html'
+
+    @staticmethod
+    def _date(raw, default):
+        from datetime import date
+        try:
+            return date.fromisoformat((raw or '').strip())
+        except ValueError:
+            return default
+
+    def _report(self):
+        from datetime import timedelta
+        from .reporting import build_plate_report
+
+        today = timezone.localdate()
+        params = self.request.GET
+        date_to = self._date(params.get('to'), today)
+        date_from = self._date(params.get('from'), date_to - timedelta(days=29))
+        if date_from > date_to:
+            date_from, date_to = date_to, date_from
+        machine_id = params.get('machine') if (params.get('machine') or '').isdigit() else None
+        return build_plate_report(date_from, date_to, params.get('basis', 'received'), params.get('grain', 'daily'), machine_id), machine_id
+
+    def get(self, request, *args, **kwargs):
+        if request.GET.get('export') == 'xlsx':
+            from .reporting import plate_report_workbook
+
+            report, _ = self._report()
+            response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            response['Content-Disposition'] = (
+                f'attachment; filename="plates_{report["grain"]}_{report["date_from"]}_{report["date_to"]}.xlsx"'
+            )
+            plate_report_workbook(report).save(response)
+            return response
+        return super().get(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        from datetime import timedelta
+        from core.models import Machine
+        from .reporting import BASIS_FIELDS, GRAINS
+
+        context = super().get_context_data(**kwargs)
+        report, machine_id = self._report()
+        today = timezone.localdate()
+        context.update(
+            report=report,
+            basis_options=[(key, value[1]) for key, value in BASIS_FIELDS.items()],
+            grain_options=list(GRAINS.items()),
+            machines=Machine.objects.filter(machine_type='offset_printing', is_active=True).order_by('name'),
+            machine_id=machine_id or '',
+            quick_ranges=[
+                ('Today', today, today),
+                ('Last 7 days', today - timedelta(days=6), today),
+                ('Last 30 days', today - timedelta(days=29), today),
+                ('This month', today.replace(day=1), today),
+                ('Last 90 days', today - timedelta(days=89), today),
+            ],
+        )
         return context
