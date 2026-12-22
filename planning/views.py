@@ -5050,8 +5050,8 @@ def upload_po(request):
         for jc_number, matched_pr, matched_po in sync_result.get('pr_matched', []):
             messages.info(
                 request,
-                f'JC {jc_number} was opened under PR {matched_pr} — linked to {document_type_label(matched_po)} {matched_po} now; '
-                f'no duplicate job card was created.',
+                f'JC {jc_number} was opened before its {document_type_label(matched_po)} existed (PR {matched_pr or "-"}) — '
+                f'linked to {document_type_label(matched_po)} {matched_po} now; no duplicate job card was created.',
             )
         return redirect('qc:po_review', doc_id=po_doc.id)
 

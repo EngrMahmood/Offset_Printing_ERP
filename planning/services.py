@@ -2569,6 +2569,47 @@ def get_planning_month_label_for_job(job):
     return _plan_month_label_from_date(job.plan_date)
 
 
+def _link_po_to_open_job(job, po_number, po_approval_date, item, department, delivery_location, actor):
+    """Put a late-arriving PO/WO number on a job that is already past draft (and on its job card).
+
+    Only the commercial reference is written: the PO number, its approval date and, where the job has none yet, the
+    delivery date, department, destination and unit cost. Quantities, sheets, approvals and production data stay."""
+    from core.models import ChangeLog, JobCard
+
+    changes = {}
+
+    def put(field, value, label):
+        if value in (None, ''):
+            return
+        before = getattr(job, field)
+        if before in (None, '') or field in ('po_number', 'po_approval_date'):
+            if before != value:
+                changes[field] = {'label': label, 'from': str(before or '-'), 'to': str(value)}
+                setattr(job, field, value)
+
+    put('po_number', po_number, 'PO / WO Number')
+    put('po_approval_date', po_approval_date, 'PO Approval Date')
+    put('delivery_date', _parse_iso_date(item.get('delivery_date')), 'Delivery Date')
+    put('department', department, 'Department')
+    put('destination', delivery_location, 'Destination')
+    unit_cost = item.get('unit_cost')
+    if unit_cost is not None:
+        put('unit_cost', Decimal(str(unit_cost)), 'Unit Cost')
+    if not changes:
+        return
+    job.save(update_fields=list(changes) + ['updated_at'])
+    JobCard.objects.filter(planning_job=job).update(PO_No=po_number)
+    ChangeLog.objects.create(
+        entity_type='planning_job',
+        record_id=job.pk,
+        record_label=str(job.jc_number),
+        action='update',
+        changed_by=actor,
+        change_reason=f'{po_number} linked to this job, which was started before the PO/WO existed',
+        field_changes=changes,
+    )
+
+
 def _sync_repeat_jobs_from_po(po_doc, actor=None, bypass_recipe_check=False):
     """Create or update draft planning jobs for all PO lines from one PO document."""
     payload = po_doc.extracted_payload or {}
@@ -2642,30 +2683,42 @@ def _sync_repeat_jobs_from_po(po_doc, actor=None, bypass_recipe_check=False):
     # exactly one candidate exists — ambiguous matches fall through to the
     # normal create-new path below.
     pr_matched = []
+    pr_linked_job_ids = set()
     if po_number:
         for item in items:
             sku_key = _sku_key(item.get('sku'))
-            if not sku_key or sku_key in existing_jobs_by_sku:
+            if not sku_key:
+                continue
+            # A job holding this number that was cancelled (or deactivated) is not a live job: it must not stop
+            # the number being linked to the real, still-open job that was started before the WO existed.
+            held = existing_jobs_by_sku.get(sku_key)
+            if held is not None and held.is_active and _normalize_status(held.status) != 'cancelled':
                 continue
             qty = item.get('quantity')
             item_order_qty = int(qty) if qty is not None else None
             if item_order_qty is None:
                 continue
-            candidates = list(
-                PlanningJob.objects.filter(
+            # Cancelled / deactivated twins are not candidates: a duplicate raised and cancelled earlier used to make
+            # the match look ambiguous, so the WO created a second job card instead of linking to the first.
+            candidates = [
+                job for job in PlanningJob.objects.filter(
                     Q(po_number='') | Q(po_number='-'),
                     sku__iexact=sku_key,
                     order_qty=item_order_qty,
+                    is_active=True,
                 )
-            )
+                if _normalize_status(job.status) != 'cancelled'
+            ]
             if len(candidates) == 1:
                 matched_job = candidates[0]
                 existing_jobs_by_sku[sku_key] = matched_job
+                pr_linked_job_ids.add(matched_job.pk)
                 pr_matched.append((matched_job.jc_number, matched_job.pr_reference, po_number))
 
     created_count = 0
     updated_count = 0
     locked_count = 0
+    linked_count = 0
     missing_recipe_count = 0
     seen_skus_in_payload = set()
 
@@ -2682,7 +2735,13 @@ def _sync_repeat_jobs_from_po(po_doc, actor=None, bypass_recipe_check=False):
         # working on it. Uploading the same WO/PO again (for example by a second user) must never rewrite it or pull it
         # back to draft: that is how a released job card could be planned, released and printed a second time.
         if existing_job and _normalize_status(existing_job.status) != 'draft':
-            locked_count += 1
+            if existing_job.pk in pr_linked_job_ids:
+                # Started without a PO/WO number and already past draft: attach only the number and its commercial
+                # details. Nothing about the plan, approvals or production is rewritten.
+                _link_po_to_open_job(existing_job, po_number, po_approval_date, item, department, delivery_location, actor)
+                linked_count += 1
+            else:
+                locked_count += 1
             continue
         if not bypass_recipe_check and not is_approved:
             if not existing_job:
@@ -2869,6 +2928,7 @@ def _sync_repeat_jobs_from_po(po_doc, actor=None, bypass_recipe_check=False):
         'created': created_count,
         'updated': updated_count,
         'locked': locked_count,
+        'linked': linked_count,
         'missing_recipe': missing_recipe_count,
         'pr_matched': pr_matched,
     }
@@ -2916,7 +2976,13 @@ def _sync_new_jobs_for_approved_sku(sku, actor=None):
 
         existing_job = PlanningJob.objects.filter(po_number=po_number, sku__iexact=sku).order_by('-updated_at', '-id').first()
         if existing_job and _normalize_status(existing_job.status) != 'draft':
-            locked_count += 1
+            if existing_job.pk in pr_linked_job_ids:
+                # Started without a PO/WO number and already past draft: attach only the number and its commercial
+                # details. Nothing about the plan, approvals or production is rewritten.
+                _link_po_to_open_job(existing_job, po_number, po_approval_date, item, department, delivery_location, actor)
+                linked_count += 1
+            else:
+                locked_count += 1
             continue
 
         delivery_date = _parse_iso_date(target_item.get('delivery_date'))

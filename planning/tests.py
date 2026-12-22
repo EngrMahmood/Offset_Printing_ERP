@@ -221,6 +221,63 @@ class PlanningWorkflowSyncTests(TestCase):
 		job = PlanningJob.objects.get(po_number='PO-NEW-1', sku='NEW-SKU-001')
 		self.assertEqual(job.status, 'draft')
 
+	def _pr_only_job(self, jc, status='draft', sku='LATE-WO-SKU', qty=3000, **extra):
+		return PlanningJob.objects.create(
+			jc_number=jc, sku=sku, job_name=sku, order_qty=qty, po_number='', pr_reference='-', status=status, **extra
+		)
+
+	def test_wo_links_to_the_open_job_even_when_a_cancelled_twin_exists(self):
+		"""JC-5656 case: a duplicate raised and cancelled earlier made the match look ambiguous."""
+		live = self._pr_only_job('JC-LATE-1')
+		self._pr_only_job('JC-LATE-2', status='cancelled', is_active=False)
+		po_doc = self._create_po_document(sku='LATE-WO-SKU', po_number='WO-LATE-1', quantity=3000)
+
+		result = _sync_repeat_jobs_from_po(po_doc, actor=self.user)
+
+		self.assertEqual(result['created'], 0)
+		self.assertEqual(PlanningJob.objects.filter(is_active=True, sku='LATE-WO-SKU').count(), 1)
+		live.refresh_from_db()
+		self.assertEqual(live.po_number, 'WO-LATE-1')
+
+	def test_wo_numbers_a_job_already_past_draft_without_touching_the_plan(self):
+		live = self._pr_only_job('JC-LATE-3', status='qc_approved', sku='LATE-WO-SKU-2')
+		po_doc = self._create_po_document(sku='LATE-WO-SKU-2', po_number='WO-LATE-3', quantity=3000, unit_cost='5.00')
+
+		result = _sync_repeat_jobs_from_po(po_doc, actor=self.user)
+
+		self.assertEqual((result['created'], result['locked'], result['linked']), (0, 0, 1))
+		live.refresh_from_db()
+		self.assertEqual(live.po_number, 'WO-LATE-3')
+		self.assertEqual(live.status, 'qc_approved')                 # not pulled back to draft
+		self.assertEqual(live.order_qty, 3000)
+		self.assertEqual(str(live.unit_cost), '5.00')
+		self.assertEqual(PlanningJob.objects.filter(sku='LATE-WO-SKU-2').count(), 1)
+
+	def test_wo_re_upload_links_the_open_job_when_a_cancelled_job_holds_the_number(self):
+		"""State left by the old bug: the WO number sits on a cancelled duplicate, the real job has none."""
+		live = self._pr_only_job('JC-LATE-4', status='qc_approved', sku='LATE-WO-SKU-3')
+		PlanningJob.objects.create(
+			jc_number='JC-LATE-5', sku='LATE-WO-SKU-3', job_name='x', order_qty=3000, po_number='WO-LATE-4',
+			status='cancelled', is_active=False,
+		)
+		po_doc = self._create_po_document(sku='LATE-WO-SKU-3', po_number='WO-LATE-4', quantity=3000)
+
+		result = _sync_repeat_jobs_from_po(po_doc, actor=self.user)
+
+		self.assertEqual((result['created'], result['linked']), (0, 1))
+		live.refresh_from_db()
+		self.assertEqual(live.po_number, 'WO-LATE-4')
+
+	def test_two_open_twins_are_still_ambiguous_and_nothing_is_guessed(self):
+		self._pr_only_job('JC-LATE-6', sku='LATE-WO-SKU-4')
+		self._pr_only_job('JC-LATE-7', sku='LATE-WO-SKU-4')
+		po_doc = self._create_po_document(sku='LATE-WO-SKU-4', po_number='WO-LATE-6', quantity=3000)
+
+		result = _sync_repeat_jobs_from_po(po_doc, actor=self.user)
+
+		self.assertEqual((result['created'], result['linked']), (1, 0))
+		self.assertEqual(PlanningJob.objects.filter(po_number='').count(), 2)
+
 	def test_approved_sku_sync_updates_existing_job_without_creating_duplicate(self):
 		SkuRecipe.objects.create(
 			sku='NEW-SKU-002',
